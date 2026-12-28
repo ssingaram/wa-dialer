@@ -85,7 +85,7 @@ object Book {
         c.contentResolver.query(
             Data.CONTENT_URI,
             arrayOf(Data._ID, Data.CONTACT_ID, Data.DISPLAY_NAME_PRIMARY, Data.STARRED, Data.MIMETYPE, Data.DATA1, Data.DATA2, Data.DATA3),
-            "${Data.MIMETYPE} IN (?,?,?)", mimes, "${Data.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED",
+            "${Data.MIMETYPE} IN (?,?,?)", mimes, "${Data.DISPLAY_NAME_PRIMARY} COLLATE LOCALIZED, ${Data._ID}",
         )?.use { q ->
             while (q.moveToNext()) {
                 val value = q.getString(5)
