@@ -47,17 +47,24 @@ class DialerTest {
         app.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
     }
 
+    private fun await(ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15000
+        while (!ok() && System.currentTimeMillis() < end) Thread.sleep(100)
+        assertTrue("Contacts not ready: ${Book.state.value}", ok())
+    }
+
     @Before fun contacts() {
         listOf("READ_CONTACTS", "WRITE_CONTACTS", "CALL_PHONE").forEach { ins.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$it") }
         app.contentResolver.delete(RawContacts.CONTENT_URI.buildUpon().appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true").build(), null, null)
+        // Wait for the previous test's contacts to go, or their old entries could be read again.
+        Book.refresh()
+        await { Book.state.value.run { allowed && people.isEmpty() } }
         add("Test Aisha", true, listOf("9123 4567"), listOf("6591234567@s.whatsapp.net" to "Voice call +65 9123 4567"))
         add("Test Ben", false, listOf("+65 6222 3333"), emptyList())
         add("Test Chandra", false, listOf("012-345 6789", "+65 8111 2222"), listOf("60123456789@s.whatsapp.net" to "Voice call"))
         add("Test Devi", false, listOf("+65 8333 4444"), listOf("998877@lid" to "Voice call +65 8333 4444"))
         Book.refresh()
-        val end = System.currentTimeMillis() + 15000
-        while (Book.state.value.people.size != 4 && System.currentTimeMillis() < end) Thread.sleep(100)
-        assertEquals(4, Book.state.value.people.size)
+        await { Book.state.value.people.run { size == 4 && count { it.onWhatsApp } == 3 } }
     }
 
     @Test fun numbersMatch() {
