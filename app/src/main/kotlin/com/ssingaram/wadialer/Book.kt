@@ -92,8 +92,13 @@ object Book {
                 val d = drafts.getOrPut(q.getLong(1)) { Draft(q.getString(2) ?: value ?: "Unknown", q.getInt(3) == 1) }
                 val mime = q.getString(4)
                 if (mime == Phone.CONTENT_ITEM_TYPE) {
-                    if (!value.isNullOrBlank() && d.phones.none { Numbers.same(it.number, value) })
-                        d.phones += Line(value, Phone.getTypeLabel(c.resources, q.getInt(6), q.getString(7)).toString(), null)
+                    if (!value.isNullOrBlank()) {
+                        val line = Line(value, Phone.getTypeLabel(c.resources, q.getInt(6), q.getString(7)).toString(), null)
+                        val i = d.phones.indexOfFirst { Numbers.same(it.number, value) }
+                        // Saved twice, as "65 9123 4567" and "+65 9123 4567": only the "+" form is sure to connect.
+                        if (i < 0) d.phones += line
+                        else if (value.trim().startsWith("+") && !d.phones[i].number.trim().startsWith("+")) d.phones[i] = line
+                    }
                 } else {
                     val from = if (mime == mimes[1]) WA else WA_BUSINESS
                     d.was += Numbers.fromWhatsApp(value, q.getString(7)) to WaEntry(q.getLong(0), mime, from)

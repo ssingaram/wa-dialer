@@ -62,7 +62,7 @@ class DialerTest {
         add("Test Aisha", true, listOf("9123 4567"), listOf("6591234567@s.whatsapp.net" to "Voice call +65 9123 4567"))
         add("Test Ben", false, listOf("+65 6222 3333"), emptyList())
         add("Test Chandra", false, listOf("012-345 6789", "+65 8111 2222"), listOf("60123456789@s.whatsapp.net" to "Voice call"))
-        add("Test Devi", false, listOf("+65 8333 4444"), listOf("998877@lid" to "Voice call +65 8333 4444"))
+        add("Test Devi", false, listOf("65 8333 4444", "+65 8333 4444"), listOf("998877@lid" to "Voice call +65 8333 4444"))
         Book.refresh()
         await { Book.state.value.people.run { size == 4 && count { it.onWhatsApp } == 3 } }
     }
@@ -84,6 +84,7 @@ class DialerTest {
         assertNull(p["Test Ben"]!!.lines.single().wa)
         assertEquals(listOf(true, false), p["Test Chandra"]!!.lines.map { it.wa != null })
         assertNotNull(p["Test Devi"]!!.lines.single().wa)
+        assertEquals("+65 8333 4444", p["Test Devi"]!!.lines.single().number)
         assertNotNull(Book.find("+65 9123 4567")!!.second.wa)
         assertNull(Book.find("67778888"))
         val i = Calls.whatsAppIntent(p["Test Aisha"]!!.lines[0].wa!!)
