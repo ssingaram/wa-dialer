@@ -224,22 +224,53 @@ class DialerTest {
         shot("9-history")
     }
 
-    @Test fun callWaiting() {
+    private fun secondLine(use: () -> Unit) {
+        FakeLine.register(app)
+        ui.executeShellCommand("cmd telecom set-phone-account-enabled ${app.packageName}/${FakeLine::class.java.name} fake 0")
+        await { Sims.all(app).size == 2 }
+        try { use() } finally { hangUp(); FakeLine.remove(app); Sims.choose(app, null) }
+        await { Sims.all(app).size < 2 }
+    }
+
+    /** A second call rings while the first is in progress. */
+    @Test fun callWaiting() = secondLine {
+        val active = android.telecom.Call.STATE_ACTIVE; val hold = android.telecom.Call.STATE_HOLDING
+        fun has(name: String, state: Int) = Ongoing.calls.value.any { it.name == name && it.state == state }
         modem("call +6591234567")
-        await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_RINGING }
+        await { has("Test Aisha", android.telecom.Call.STATE_RINGING) }
         app.startActivity(InCallActivity.open(app))
         ui.wait(Until.findObject(By.desc("Answer")), 8000).click()
-        await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_ACTIVE }
-        Thread.sleep(2000)
-        // Answering the second call holds the first.
-        modem("call +6562223333")
-        await { Ongoing.calls.value.any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_RINGING } }
-        assertNotNull(ui.wait(Until.findObject(By.desc("Answer")), 8000)).also { shot("8-call-waiting") }
+        await { has("Test Aisha", active) }
+        app.getSystemService(android.telecom.TelecomManager::class.java).addNewIncomingCall(FakeLine.handle(app),
+            android.os.Bundle().apply { putParcelable(android.telecom.TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, Uri.parse("tel:+6562223333")) })
+        await { has("Test Ben", android.telecom.Call.STATE_RINGING) }
+        assertNotNull(ui.wait(Until.findObject(By.desc("Answer")), 8000))
+        shot("8-call-waiting")
         ui.findObject(By.desc("Answer")).click()
-        await { Ongoing.calls.value.run { size == 2 && any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_ACTIVE } && any { it.name == "Test Aisha" && it.state == android.telecom.Call.STATE_HOLDING } } }
+        await { has("Test Ben", active) && has("Test Aisha", hold) }
+        assertNotNull(ui.wait(Until.findObject(By.text("Swap")), 8000))
+        shot("8b-two-calls")
+        ui.findObject(By.text("Swap")).click()
+        await { has("Test Ben", hold) && has("Test Aisha", active) }
         ui.wait(Until.findObject(By.desc("End call")), 5000).click()
         await { Ongoing.calls.value.size == 1 }
+    }
+
+    /** With two SIMs and no default, the phone asks; from the car it never does. */
+    @Test fun choosesSim() = secondLine {
+        Calls.sim(app, "Test Ben", "+6562223333")
+        await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_SELECT_PHONE_ACCOUNT }
+        val b = ui.wait(Until.findObject(By.textContains("Second line")), 8000)
+        shot("8c-choose-sim")
+        b.click()
+        await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_ACTIVE }
         hangUp()
+        Calls.sim(app, "Test Ben", "+6562223333", true)
+        await { Ongoing.calls.value.singleOrNull()?.state in listOf(android.telecom.Call.STATE_DIALING, android.telecom.Call.STATE_ACTIVE) }
+        hangUp()
+        Sims.choose(app, FakeLine.handle(app))
+        Calls.sim(app, "Test Ben", "+6562223333")
+        await { Ongoing.calls.value.singleOrNull()?.run { state == android.telecom.Call.STATE_ACTIVE && call.details.accountHandle == FakeLine.handle(app) } == true }
     }
 
     @Test fun phoneScreensAndCall() {
@@ -258,7 +289,16 @@ class DialerTest {
         assertEquals(Calls.Outcome.STARTED, Calls.sim(app, "Test Ben", "+6562223333"))
         assertEquals("Test Ben", Book.recents.value.first().name)
         // As the default phone app, our own call screen must open by itself.
-        assertNotNull(ui.wait(Until.findObject(By.desc("End call")), 10000))
+        val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val end = System.currentTimeMillis() + 12000
+        var button = false
+        while (!button && System.currentTimeMillis() < end) {
+            val now = Ongoing.calls.value.map { "${it.state}/${it.ended}/${it.call.details.disconnectCause}" }.toString() + " front=${Ongoing.onScreen.value}"
+            if (seen.lastOrNull() != now) seen += now
+            button = ui.hasObject(By.desc("End call"))
+        }
+        if (!button) shot("4-failed")
+        assertTrue("No call screen. Seen: $seen", button)
         shot("4-outgoing")
         hangUp()
     }
