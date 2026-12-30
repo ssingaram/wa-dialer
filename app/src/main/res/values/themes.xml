@@ -7,4 +7,7 @@
     </style>
     <color name="brand">#1D2B4F</color>
     <style name="Theme.PassThrough" parent="android:Theme.Translucent.NoTitleBar" />
+    <style name="Theme.InCall" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#10141F</item>
+    </style>
 </resources>

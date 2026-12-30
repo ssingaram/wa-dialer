@@ -3,7 +3,10 @@
 mkdir -p shots
 adb shell settings put global hide_error_dialogs 1
 adb logcat -c
-./gradlew :app:connectedDebugAndroidTest; code=$?
+# The tests log commands for the modem; pass them on so calls really arrive.
+(adb logcat -v raw -s GSMTEST:I | while read -r line; do case "$line" in call*|cancel*) echo "modem: $line"; adb emu gsm $line </dev/null;; esac; done) &
+FEED=$!
+./gradlew :app:connectedDebugAndroidTest; code=$?; kill $FEED
 adb pull /sdcard/Download/. shots/ || true
 adb logcat -d -v time > shots/logcat.txt
 echo "--- device log"

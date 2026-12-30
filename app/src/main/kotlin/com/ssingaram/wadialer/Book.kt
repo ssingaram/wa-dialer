@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.provider.CallLog
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Data
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +26,9 @@ data class Line(val number: String, val label: String, val wa: WaEntry?)
 data class Person(val id: Long, val name: String, val starred: Boolean, val lines: List<Line>) {
     val onWhatsApp get() = lines.any { it.wa != null }
 }
-data class Recent(val name: String, val number: String, val whatsApp: Boolean, val time: Long)
+data class Recent(val name: String, val number: String, val whatsApp: Boolean, val time: Long, val kind: Int = CallLog.Calls.OUTGOING_TYPE, val seconds: Long = 0) {
+    val missed get() = kind == CallLog.Calls.MISSED_TYPE
+}
 data class BookState(val loaded: Boolean = false, val allowed: Boolean = false, val people: List<Person> = emptyList())
 
 object Book {
@@ -37,6 +40,10 @@ object Book {
     val state: StateFlow<BookState> = _state
     private val _recents = MutableStateFlow<List<Recent>>(emptyList())
     val recents: StateFlow<List<Recent>> = _recents
+    private var own = emptyList<Recent>()
+    private var log: List<Recent>? = null
+    private var watchingLog = false
+    private var logJob: Job? = null
     private val _preferWa = MutableStateFlow(true)
     val preferWhatsApp: StateFlow<Boolean> = _preferWa
 
@@ -49,16 +56,66 @@ object Book {
     fun start(context: Context) {
         app = context.applicationContext
         _preferWa.value = prefs.getBoolean("preferWa", true)
-        _recents.value = runCatching {
+        own = runCatching {
             val a = JSONArray(prefs.getString("recents", "[]"))
             List(a.length()) { i -> a.getJSONObject(i).run { Recent(getString("n"), getString("p"), getBoolean("w"), getLong("t")) } }
         }.getOrDefault(emptyList())
+        merge()
         refresh()
     }
 
     fun setPreferWhatsApp(on: Boolean) { _preferWa.value = on; prefs.edit().putBoolean("preferWa", on).apply() }
 
+    private fun has(p: String) = app.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    /** The phone's own history plus calls made here. WhatsApp keeps its history to itself, so only WhatsApp calls started here show. */
+    @Synchronized private fun merge() {
+        val l = log
+        val mine = if (l == null) own else own.filter { o -> o.whatsApp || l.none { Numbers.same(it.number, o.number) && kotlin.math.abs(it.time - o.time) < 60_000 } }
+        _recents.value = (mine + l.orEmpty()).sortedByDescending { it.time }
+    }
+
+    @Synchronized fun refreshLog() {
+        if (!has(Manifest.permission.READ_CALL_LOG)) return
+        if (!watchingLog) {
+            watchingLog = true
+            app.contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = refreshLog()
+            })
+        }
+        logJob?.cancel()
+        logJob = scope.launch {
+            runCatching {
+                val out = mutableListOf<Recent>()
+                app.contentResolver.query(CallLog.Calls.CONTENT_URI,
+                    arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE, CallLog.Calls.DURATION, CallLog.Calls.NUMBER_PRESENTATION),
+                    null, null, "${CallLog.Calls.DATE} DESC")?.use { q ->
+                    while (q.moveToNext() && out.size < 200) {
+                        val n = if (q.getInt(5) == CallLog.Calls.PRESENTATION_ALLOWED) q.getString(0).orEmpty() else ""
+                        out += Recent(q.getString(1)?.takeIf { it.isNotBlank() } ?: n.ifBlank { "Private number" }, n, false, q.getLong(3), q.getInt(2), q.getLong(4))
+                    }
+                }
+                out
+            }.onSuccess { log = it; merge() }
+        }
+    }
+
+    /** Clears the "new" mark on missed calls. Only the default phone app may do this. */
+    fun markMissedSeen() {
+        if (!has(Manifest.permission.WRITE_CALL_LOG)) return
+        scope.launch {
+            runCatching {
+                app.contentResolver.update(CallLog.Calls.CONTENT_URI, android.content.ContentValues().apply { put(CallLog.Calls.NEW, 0); put(CallLog.Calls.IS_READ, 1) },
+                    "${CallLog.Calls.TYPE}=${CallLog.Calls.MISSED_TYPE} AND ${CallLog.Calls.NEW}=1", null)
+                app.getSystemService(android.telecom.TelecomManager::class.java).cancelMissedCallsNotification()
+            }
+        }
+    }
+
+    fun nameFor(r: Recent) = find(r.number)?.first?.name ?: r.name
+
     @Synchronized fun refresh() {
+        refreshLog()
         val allowed = app.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         if (!allowed) { _state.value = BookState(loaded = true); return }
         if (!watching) {
@@ -135,11 +192,19 @@ object Book {
     }
 
     fun remember(r: Recent) {
-        _recents.value = (listOf(r) + _recents.value.filterNot { it.number == r.number && it.name == r.name }).take(30)
-        prefs.edit().putString("recents", JSONArray(_recents.value.map {
+        own = (listOf(r) + own).take(60)
+        merge()
+        prefs.edit().putString("recents", JSONArray(own.map {
             JSONObject().put("n", it.name).put("p", it.number).put("w", it.whatsApp).put("t", it.time)
         }).toString()).apply()
     }
 
-    fun clearRecents() { _recents.value = emptyList(); prefs.edit().remove("recents").apply() }
+    fun clearRecents() {
+        own = emptyList(); prefs.edit().remove("recents").apply()
+        if (has(Manifest.permission.WRITE_CALL_LOG)) scope.launch {
+            runCatching { app.contentResolver.delete(CallLog.Calls.CONTENT_URI, null, null) }
+            refreshLog()
+        }
+        merge()
+    }
 }

@@ -28,7 +28,7 @@ object Calls {
 
     /** Uses WhatsApp when the number is on it and the user prefers it; otherwise the SIM. */
     fun auto(c: Context, name: String, line: Line, fromCar: Boolean = false): Outcome =
-        if (line.wa != null && (Book.preferWhatsApp.value || line.number.isBlank())) whatsApp(c, name, line, fromCar) else sim(c, name, line.number)
+        if (line.wa != null && (Book.preferWhatsApp.value || line.number.isBlank())) whatsApp(c, name, line, fromCar) else sim(c, name, line.number, fromCar)
 
     fun whatsApp(c: Context, name: String, line: Line, fromCar: Boolean = false): Outcome {
         val e = line.wa ?: return Outcome.FAILED
@@ -50,15 +50,23 @@ object Calls {
         return out
     }
 
-    fun sim(c: Context, name: String, number: String): Outcome {
+    fun sim(c: Context, name: String, number: String, fromCar: Boolean = false): Outcome {
         if (number.isBlank()) return Outcome.FAILED
         if (c.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return Outcome.NEEDS_CALL_PERMISSION
         val ok = runCatching {
-            c.applicationContext.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
+            c.applicationContext.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle().apply {
+                // Never stop to ask which SIM while driving.
+                (Sims.chosen(c) ?: if (fromCar) Sims.forCar(c) else null)?.let { putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it) }
+            })
         }.isSuccess
         if (!ok) return Outcome.FAILED
         Book.remember(Recent(name, number, false, System.currentTimeMillis()))
         return Outcome.STARTED
+    }
+
+    fun voicemail(c: Context): Outcome {
+        if (c.checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) return Outcome.NEEDS_CALL_PERMISSION
+        return if (runCatching { c.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("voicemail", "", null), Bundle()) }.isSuccess) Outcome.STARTED else Outcome.FAILED
     }
 
     fun message(o: Outcome, name: String) = when (o) {

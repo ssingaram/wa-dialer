@@ -104,10 +104,10 @@ class DialerBrowserService : MediaBrowserServiceCompat() {
         id == "fav" -> s.people.filter { it.starred }.map { p ->
             call(p.name, p.lines.firstOrNull { it.wa != null && Book.preferWhatsApp.value } ?: p.lines.first())
         }.ifEmpty { listOf(item("help", "No favourites yet", "Star a contact on your phone", R.drawable.ic_star, MediaItem.FLAG_PLAYABLE)) }
-        id == "recent" -> Book.recents.value.map { r ->
+        id == "recent" -> Book.recents.value.filter { it.number.isNotBlank() || it.whatsApp }.distinctBy { it.number.ifBlank { it.name } }.take(40).map { r ->
             // Look the number up again: it may have joined WhatsApp since.
             val line = Book.find(r.number)?.second ?: s.people.firstOrNull { it.name == r.name }?.lines?.firstOrNull { it.number == r.number }
-            call(r.name, line ?: Line(r.number, "", null))
+            call(Book.nameFor(r), line ?: Line(r.number, "", null))
         }.ifEmpty { listOf(item("help", "No recent calls yet", "Calls from WA Dialer show here", R.drawable.ic_history, MediaItem.FLAG_PLAYABLE)) }
         id == "all" -> s.people.groupBy(::letter).toSortedMap().map { (l, p) -> folder("letter/$l", l, "${p.size} " + if (p.size == 1) "contact" else "contacts", R.drawable.ic_person) }
         id.startsWith("letter/") -> s.people.filter { letter(it) == id.removePrefix("letter/") }.map(::person)
@@ -149,7 +149,7 @@ class DialerBrowserService : MediaBrowserServiceCompat() {
             val people = Book.state.first { it.loaded }.people
             val line = people.filter { it.name == name }.flatMap { it.lines }.firstOrNull { it.number == number } ?: Book.find(number)?.second ?: Line(number, "", null)
             title(name, if (wa) "WhatsApp call" else "Phone call")
-            val out = if (wa) Calls.whatsApp(this@DialerBrowserService, name, line, true) else Calls.sim(this@DialerBrowserService, name, number)
+            val out = if (wa) Calls.whatsApp(this@DialerBrowserService, name, line, true) else Calls.sim(this@DialerBrowserService, name, number, true)
             when (out) {
                 Calls.Outcome.STARTED -> show(PlaybackStateCompat.STATE_PAUSED)
                 Calls.Outcome.UNLOCK_PHONE -> { title(name, Calls.message(out, name)); show(PlaybackStateCompat.STATE_PAUSED) }

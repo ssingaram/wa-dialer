@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -27,7 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,6 +50,10 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ssingaram.wadialer.*
 import com.ssingaram.wadialer.R
+import com.ssingaram.wadialer.phone.InCallActivity
+import com.ssingaram.wadialer.phone.Ongoing
+import com.ssingaram.wadialer.phone.Phone
+import androidx.core.app.NotificationManagerCompat
 
 private val Light = lightColorScheme(
     primary = Color(0xFF2747A0), onPrimary = Color.White, primaryContainer = Color(0xFFDCE4FA), onPrimaryContainer = Color(0xFF14265C),
@@ -57,7 +62,7 @@ private val Light = lightColorScheme(
     background = Color(0xFFF4F6F9), onBackground = Color(0xFF161B28), surface = Color(0xFFF4F6F9), onSurface = Color(0xFF161B28),
     surfaceVariant = Color(0xFFE4E8F0), onSurfaceVariant = Color(0xFF4C556A), surfaceContainer = Color(0xFFE9EDF4), surfaceContainerHighest = Color(0xFFE1E6EF),
 )
-private val Dark = darkColorScheme(
+internal val Dark = darkColorScheme(
     primary = Color(0xFFA9BEFA), onPrimary = Color(0xFF10204F), primaryContainer = Color(0xFF263B78), onPrimaryContainer = Color(0xFFDCE4FA),
     secondaryContainer = Color(0xFF263B78), onSecondaryContainer = Color(0xFFDCE4FA),
     tertiary = Color(0xFF6FD6A4), onTertiary = Color(0xFF05341F), tertiaryContainer = Color(0xFF0E5435), onTertiaryContainer = Color(0xFFCDEFDD),
@@ -67,16 +72,20 @@ private val Dark = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private val dialled = mutableStateOf<String?>(null)
+    private val history = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) read(intent)
-        setContent { MaterialTheme(if (isSystemInDarkTheme()) Dark else Light) { Main(dialled) } }
+        setContent { MaterialTheme(if (isSystemInDarkTheme()) Dark else Light) { Main(dialled, history) } }
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); read(intent) }
-    private fun read(i: Intent?) { if (i?.action == Intent.ACTION_DIAL) dialled.value = i.data?.schemeSpecificPart }
+    private fun read(i: Intent?) {
+        if (i?.action == Intent.ACTION_DIAL) dialled.value = i.data?.schemeSpecificPart.orEmpty()
+        if (i?.action == Intent.ACTION_VIEW) history.value = true
+    }
 }
 
 private fun report(c: Context, o: Calls.Outcome, name: String) {
@@ -84,16 +93,27 @@ private fun report(c: Context, o: Calls.Outcome, name: String) {
 }
 
 @Composable
-private fun Main(dialled: MutableState<String?>) {
+private fun Main(dialled: MutableState<String?>, history: MutableState<Boolean>) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var number by rememberSaveable { mutableStateOf("") }
     val book by Book.state.collectAsStateWithLifecycle()
     LaunchedEffect(dialled.value) { dialled.value?.let { number = it; tab = 1; dialled.value = null } }
+    LaunchedEffect(history.value) { if (history.value) { tab = 2; history.value = false } }
+    LaunchedEffect(tab) { if (tab == 2) Book.markMissedSeen() }
+    val ongoing by Ongoing.calls.collectAsStateWithLifecycle()
+    val here = LocalContext.current
     LifecycleResumeEffect(Unit) { Book.refresh(); onPauseOrDispose {} }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { Book.refresh() }
-    val request = { ask.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)) }
+    val request = { ask.launch(listOfNotNull(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG,
+        Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 }).toTypedArray()) }
 
-    Scaffold(bottomBar = {
+    Scaffold(topBar = {
+        ongoing.firstOrNull()?.let { o ->
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.tertiary).clickable { here.startActivity(InCallActivity.open(here)) }.statusBarsPadding().padding(20.dp, 12.dp)) {
+                Text("Return to call: ${o.name}", color = MaterialTheme.colorScheme.onTertiary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }, bottomBar = {
         NavigationBar {
             listOf("Contacts" to Icons.Filled.People, "Keypad" to Icons.Filled.Dialpad, "Recent" to Icons.Filled.History, "Setup" to Icons.Filled.DirectionsCar)
                 .forEachIndexed { i, (label, icon) ->
@@ -224,7 +244,15 @@ private fun Keypad(number: String, set: (String) -> Unit) {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
                 keys.forEach { k ->
                     Box(Modifier.padding(5.dp).size(74.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        .combinedClickable(onLongClick = if (k == '0') ({ set("$number+") }) else null, onLongClickLabel = if (k == '0') "Plus" else null) { set(number + k) }, Alignment.Center) {
+                        .combinedClickable(onLongClick = when (k) { '0' -> ({ set("$number+") }); '1' -> ({ report(c, Calls.voicemail(c), "voicemail") }); else -> null },
+                            onLongClickLabel = when (k) { '0' -> "Plus"; '1' -> "Voicemail"; else -> null }) {
+                            val typed = number + k
+                            // Phone service codes such as *#*#4636#*#* run as soon as they are complete.
+                            if (typed.startsWith("*#*#") && typed.endsWith("#*#*") && typed.length > 8) {
+                                runCatching { c.getSystemService(android.telephony.TelephonyManager::class.java).sendDialerSpecialCode(typed.drop(4).dropLast(4)) }
+                                set("")
+                            } else set(typed)
+                        }, Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("$k", fontSize = 28.sp)
                             if (k == '0') Text("+", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -256,22 +284,54 @@ private fun Round(icon: ImageVector, label: String, enabled: Boolean, bg: Color,
 private fun Recents() {
     val recents by Book.recents.collectAsStateWithLifecycle()
     val book by Book.state.collectAsStateWithLifecycle()
-    if (recents.isEmpty()) return Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
-        Text("Calls you make from WA Dialer show here", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var missedOnly by rememberSaveable { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    // Repeated calls with the same number collapse into one row with a count.
+    val rows = remember(recents, missedOnly) {
+        val out = mutableListOf<Pair<Recent, Int>>()
+        recents.filter { !missedOnly || it.missed }.forEach { r ->
+            val last = out.lastOrNull()
+            if (last != null && last.first.kind == r.kind && last.first.whatsApp == r.whatsApp && (last.first.number == r.number && last.first.name == r.name)) out[out.size - 1] = last.first to last.second + 1
+            else out += r to 1
+        }
+        out
     }
-    LazyColumn {
-        items(recents) { r ->
-            val line = remember(r, book) { Book.find(r.number)?.second ?: book.people.firstOrNull { it.name == r.name }?.lines?.firstOrNull { it.number == r.number } ?: Line(r.number, "", null) }
+    if (recents.isEmpty()) return Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
+        Text("No calls yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (asking) AlertDialog({ asking = false }, title = { Text("Clear call history?") }, text = { Text("This removes every call from this phone's history. It can't be undone.") },
+        confirmButton = { TextButton({ Book.clearRecents(); asking = false }) { Text("Clear") } }, dismissButton = { TextButton({ asking = false }) { Text("Keep") } })
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { FilterChip(missedOnly, { missedOnly = !missedOnly }, { Text("Missed") }, Modifier.padding(16.dp, 8.dp)) }
+        items(rows) { (r, n) ->
+            val hit = remember(r, book) { Book.find(r.number) }
+            val name = hit?.first?.name ?: r.name
+            val line = hit?.second ?: remember(r, book) { book.people.firstOrNull { it.name == r.name }?.lines?.firstOrNull { it.number == r.number } } ?: Line(r.number, "", null)
+            val kind = when (r.kind) {
+                android.provider.CallLog.Calls.INCOMING_TYPE -> "Incoming"
+                android.provider.CallLog.Calls.MISSED_TYPE -> "Missed"
+                android.provider.CallLog.Calls.REJECTED_TYPE -> "Declined"
+                android.provider.CallLog.Calls.BLOCKED_TYPE -> "Blocked"
+                android.provider.CallLog.Calls.VOICEMAIL_TYPE -> "Voicemail"
+                else -> if (r.whatsApp) "WhatsApp" else "Outgoing"
+            }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                    Text("${if (r.whatsApp) "WhatsApp" else "Phone"} · ${DateUtils.getRelativeTimeSpanString(r.time)}",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(when {
+                    r.missed -> Icons.AutoMirrored.Filled.CallMissed
+                    r.kind == android.provider.CallLog.Calls.INCOMING_TYPE -> Icons.AutoMirrored.Filled.CallReceived
+                    r.kind == android.provider.CallLog.Calls.OUTGOING_TYPE -> Icons.AutoMirrored.Filled.CallMade
+                    else -> Icons.Filled.Call
+                }, null, tint = if (r.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                    Text(if (n > 1) "$name ($n)" else name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
+                        color = if (r.missed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text("$kind · ${DateUtils.getRelativeTimeSpanString(r.time)}" + if (r.seconds > 0) " · ${DateUtils.formatElapsedTime(r.seconds)}" else "",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                CallButtons(r.name, line)
+                CallButtons(name, line)
             }
         }
-        item { TextButton({ Book.clearRecents() }, Modifier.padding(8.dp)) { Text("Clear recent calls") } }
+        item { TextButton({ asking = true }, Modifier.padding(8.dp)) { Text("Clear call history") } }
     }
 }
 
@@ -296,6 +356,8 @@ private fun Setup(book: BookState, request: () -> Unit) {
             Switch(prefer, { Book.setPreferWhatsApp(it) })
         }
         HorizontalDivider()
+        PhoneAppSetup(tick) { tick++ }
+        HorizontalDivider()
         Check(book.allowed && calls, "Contacts and phone calls", if (book.allowed && calls) "Allowed" else "Needed to find contacts and place calls", "Allow", request)
         Check(wa && count > 0, "WhatsApp contacts", when {
             !wa -> "WhatsApp isn't installed on this phone"
@@ -318,6 +380,49 @@ private fun Setup(book: BookState, request: () -> Unit) {
         ).forEachIndexed { i, s -> Row { Text("${i + 1}", Modifier.width(24.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary); Text(s) } }
         Text("WhatsApp calls start on the phone, so it must be unlocked. Extend Unlock with your car's Bluetooth keeps it unlocked while you drive.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("WA Dialer ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Everything that concerns being the phone's default calling app. */
+@Composable
+private fun PhoneAppSetup(tick: Int, changed: () -> Unit) {
+    val c = LocalContext.current
+    val self = Uri.fromParts("package", c.packageName, null)
+    val isDefault = remember(tick) { Phone.isDefault(c) }
+    val notes = remember(tick) { NotificationManagerCompat.from(c).areNotificationsEnabled() }
+    val full = remember(tick) { Phone.canFillScreen(c) }
+    val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { changed(); Book.refresh() }
+    val note = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        // Android stops asking after a refusal, so go to the switch itself.
+        if (!ok) runCatching { c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
+        changed()
+    }
+    Check(isDefault, "Default phone app", if (isDefault) "WA Dialer rings, answers and shows your phone calls." else
+        "Makes WA Dialer ring and answer phone calls in place of the phone's own app. If it isn't offered, open App info, tap ⋮, then Allow restricted settings.", "Set") {
+        runCatching { role.launch(c.getSystemService(android.app.role.RoleManager::class.java).createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER)) }
+    }
+    Check(notes, "Notifications", if (notes) "Allowed" else "Needed to show incoming calls while you use the phone", "Allow") {
+        if (Build.VERSION.SDK_INT >= 33) note.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else runCatching { c.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
+    }
+    if (!full && Build.VERSION.SDK_INT >= 34) Check(false, "Full-screen incoming calls", "Needed to show who is calling while the phone is locked", "Open") {
+        runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, self)) }
+    }
+    val sims = remember(tick) { Sims.all(c) }
+    if (sims.size > 1) {
+        var pick by remember(tick) { mutableStateOf(Sims.chosen(c)) }
+        Text("SIM for phone calls", style = MaterialTheme.typography.titleMedium)
+        (listOf(null) + sims).forEach { s ->
+            Row(Modifier.fillMaxWidth().clickable { Sims.choose(c, s?.first); pick = s?.first }, verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(pick == s?.first, { Sims.choose(c, s?.first); pick = s?.first })
+                Text(s?.second ?: "Use the phone's setting")
+            }
+        }
+        Text("From the car, WA Dialer uses the first SIM if the phone would have asked.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (isDefault) Row {
+        TextButton({ runCatching { c.startActivity(c.getSystemService(android.telecom.TelecomManager::class.java).createManageBlockedNumbersIntent()) } }) { Text("Blocked numbers") }
+        TextButton({ runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } }) { Text("Change phone app") }
     }
 }
 

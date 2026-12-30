@@ -25,6 +25,9 @@ import com.ssingaram.wadialer.car.DialerBrowserService
 import com.ssingaram.wadialer.car.HomeScreen
 import com.ssingaram.wadialer.car.PeopleScreen
 import com.ssingaram.wadialer.car.PersonScreen
+import com.ssingaram.wadialer.phone.InCallActivity
+import com.ssingaram.wadialer.phone.Ongoing
+import com.ssingaram.wadialer.phone.Phone as PhoneApp
 import com.ssingaram.wadialer.ui.MainActivity
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -57,11 +60,12 @@ class DialerTest {
     private fun await(ok: () -> Boolean) {
         val end = System.currentTimeMillis() + 15000
         while (!ok() && System.currentTimeMillis() < end) Thread.sleep(100)
-        assertTrue("Contacts not ready: ${Book.state.value}", ok())
+        assertTrue("Timed out. Calls: ${Ongoing.calls.value.map { it.name to it.state }}, contacts: ${Book.state.value.people.size}, recents: ${Book.recents.value.take(3)}", ok())
     }
 
     @Before fun contacts() {
-        listOf("READ_CONTACTS", "WRITE_CONTACTS", "CALL_PHONE").forEach { ins.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$it") }
+        listOf("READ_CONTACTS", "WRITE_CONTACTS", "CALL_PHONE", "READ_PHONE_STATE", "READ_CALL_LOG", "WRITE_CALL_LOG", "POST_NOTIFICATIONS").forEach { ins.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$it") }
+        ui.executeShellCommand("cmd role add-role-holder android.app.role.DIALER ${app.packageName}")
         app.contentResolver.delete(RawContacts.CONTENT_URI.buildUpon().appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true").build(), null, null)
         // Wait for the previous test's contacts to go, or their old entries could be read again.
         Book.refresh()
@@ -171,11 +175,62 @@ class DialerTest {
         state(PlaybackStateCompat.STATE_PAUSED)
         assertEquals("Test Ben", c.metadata.description.title)
         assertEquals("Test Ben", Book.recents.value.first().name)
-        Thread.sleep(2000); ui.executeShellCommand("input keyevent KEYCODE_ENDCALL")
+        hangUp()
         ins.runOnMainSync { b.disconnect() }
     }
 
     private fun shot(name: String) { ui.waitForIdle(); Thread.sleep(700); ui.executeShellCommand("screencap -p /sdcard/Download/$name.png") }
+
+    private fun hangUp() {
+        Thread.sleep(1500)
+        ins.runOnMainSync { Ongoing.calls.value.forEach { it.call.disconnect() } }
+        await { Ongoing.calls.value.isEmpty() }
+    }
+
+    /** The build script passes these lines to the emulator's modem, so these are real incoming calls. */
+    private fun modem(cmd: String) { android.util.Log.i("GSMTEST", cmd) }
+
+    @Test fun incomingCalls() {
+        assertTrue(PhoneApp.isDefault(app))
+        ui.pressHome()
+        modem("call +6591234567")
+        await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_RINGING }
+        assertEquals("Test Aisha", Ongoing.calls.value.single().name)
+        assertNotNull("heads-up", ui.wait(Until.findObject(By.textContains("Test Aisha")), 10000))
+        shot("5-incoming-banner")
+        app.startActivity(InCallActivity.open(app))
+        assertNotNull(ui.wait(Until.findObject(By.desc("Decline")), 8000))
+        shot("6-incoming")
+        ui.findObject(By.desc("Answer")).click()
+        await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_ACTIVE }
+        assertNotNull(ui.wait(Until.findObject(By.desc("Mute")), 8000))
+        ui.findObject(By.desc("Mute")).click(); await { Ongoing.audio.value?.isMuted == true }
+        ui.findObject(By.desc("Speaker")).click(); await { Ongoing.audio.value?.route == android.telecom.CallAudioState.ROUTE_SPEAKER }
+        shot("7-in-call")
+        ui.findObject(By.desc("Hold")).click(); await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_HOLDING }
+        ui.wait(Until.findObject(By.desc("Resume")), 5000).click(); await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_ACTIVE }
+
+        // Call waiting: answering the second call holds the first.
+        modem("call +6562223333")
+        await { Ongoing.calls.value.any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_RINGING } }
+        assertNotNull(ui.wait(Until.findObject(By.desc("Answer")), 8000)).also { shot("8-call-waiting") }
+        ui.findObject(By.desc("Answer")).click()
+        await { Ongoing.calls.value.run { size == 2 && any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_ACTIVE } && any { it.name == "Test Aisha" && it.state == android.telecom.Call.STATE_HOLDING } } }
+        ui.wait(Until.findObject(By.desc("End call")), 5000).click()
+        await { Ongoing.calls.value.size == 1 }
+        hangUp()
+
+        // A missed call reaches the history, and ringing stops cleanly.
+        modem("call +6583334444")
+        await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_RINGING }
+        Thread.sleep(1500)
+        modem("cancel +6583334444")
+        await { Ongoing.calls.value.isEmpty() }
+        await { Book.recents.value.any { it.missed && Numbers.same(it.number, "+6583334444") } }
+        app.startActivity(Intent(Intent.ACTION_VIEW).setType("vnd.android.cursor.dir/calls").setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertNotNull(ui.wait(Until.findObject(By.textContains("Test Devi")), 8000))
+        shot("9-history")
+    }
 
     @Test fun phoneScreensAndCall() {
         ui.pressHome()
@@ -192,7 +247,9 @@ class DialerTest {
         assertEquals(Calls.Outcome.NO_WHATSAPP, Calls.whatsApp(app, "Test Aisha", Book.find("91234567")!!.second, true))
         assertEquals(Calls.Outcome.STARTED, Calls.sim(app, "Test Ben", "+6562223333"))
         assertEquals("Test Ben", Book.recents.value.first().name)
-        Thread.sleep(3000); shot("4-phone-call")
-        ui.executeShellCommand("input keyevent KEYCODE_ENDCALL")
+        // As the default phone app, our own call screen must open by itself.
+        assertNotNull(ui.wait(Until.findObject(By.desc("End call")), 10000))
+        shot("4-outgoing")
+        hangUp()
     }
 }

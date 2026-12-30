@@ -115,10 +115,10 @@ class HomeScreen(c: CarContext) : DialerScreen(c) {
         }
         if (recents.isNotEmpty() && room > 0) {
             val b = ItemList.Builder()
-            recents.take(room).forEach { r ->
+            recents.filter { it.number.isNotBlank() || it.whatsApp }.distinctBy { it.number.ifBlank { it.name } }.take(room).forEach { r ->
                 // Look the number up again: it may have joined WhatsApp since.
                 val line = Book.find(r.number)?.second ?: s.people.firstOrNull { it.name == r.name }?.lines?.firstOrNull { it.number == r.number }
-                b.addItem(callRow(r.name, line ?: Line(r.number, "", null)))
+                b.addItem(callRow(Book.nameFor(r), line ?: Line(r.number, "", null)))
             }
             t.addSectionedList(SectionedItemList.create(b.build(), "Recent"))
         }
@@ -153,7 +153,7 @@ class PersonScreen(c: CarContext, private val p: Person) : DialerScreen(c) {
                 .addText(listOf(l.label, l.number).filter { it.isNotBlank() && it != "WhatsApp" }.joinToString(" · "))
                 .setImage(if (wa) icon(R.drawable.ic_net_call, CarColor.GREEN) else icon(R.drawable.ic_call, CarColor.BLUE), Row.IMAGE_TYPE_ICON)
                 .setOnClickListener {
-                    finishCall(if (wa) Calls.whatsApp(carContext, p.name, l, true) else Calls.sim(carContext, p.name, l.number), p.name)
+                    finishCall(if (wa) Calls.whatsApp(carContext, p.name, l, true) else Calls.sim(carContext, p.name, l.number, true), p.name)
                 }.build())
         }
         return ListTemplate.Builder().setTitle(p.name).setHeaderAction(Action.BACK).setSingleList(b.build()).build()
