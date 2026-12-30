@@ -70,9 +70,7 @@ jobs:
           fi
           V="$(cat VERSION).$RELEASE_NUMBER"
           ./gradlew :app:assembleRelease
-          mv app/build/outputs/apk/release/app-release.apk "WADialer-$V-main.apk"
-          ./gradlew :app:assembleRelease -PcarCategory=IOT
-          mv app/build/outputs/apk/release/app-release.apk "WADialer-$V-fallback.apk"
+          mv app/build/outputs/apk/release/app-release.apk "WADialer-$V.apk"
           echo "V=$V" >> "$GITHUB_ENV"
       - name: Allow hardware acceleration
         run: |
@@ -92,4 +90,4 @@ jobs:
         with: { name: release-smoke, path: shots }
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "v$V" WADialer-$V-*.apk --title "WA Dialer $V" --notes "Install the main APK. Use the fallback only if WA Dialer does not appear in Android Auto after Unknown sources is on. It is the same app listed under a different Android Auto category."
+        run: gh release create "v$V" "WADialer-$V.apk" --title "WA Dialer $V" --notes "Turn on Unknown sources in Android Auto developer settings, then tick WA Dialer in Customise launcher."

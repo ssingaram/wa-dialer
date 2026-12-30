@@ -8,6 +8,7 @@ coroutines = "1.10.2"
 car = "1.7.0"
 
 [libraries]
+media = { module = "androidx.media:media", version = "1.7.0" }
 car-app = { module = "androidx.car.app:app", version.ref = "car" }
 car-projected = { module = "androidx.car.app:app-projected", version.ref = "car" }
 car-testing = { module = "androidx.car.app:app-testing", version.ref = "car" }

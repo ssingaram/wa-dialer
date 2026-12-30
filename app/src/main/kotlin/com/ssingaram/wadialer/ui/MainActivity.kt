@@ -314,7 +314,7 @@ private fun Setup(book: BookState, request: () -> Unit) {
             "Scroll to Version and tap it until developer mode turns on.",
             "Tap ⋮, then Developer settings, and turn on Unknown sources.",
             "Go back to Customise launcher and tick WA Dialer.",
-            "Unplug and reconnect the phone to the car.",
+            "Unplug and reconnect the phone to the car. WA Dialer sits with the music apps.",
         ).forEachIndexed { i, s -> Row { Text("${i + 1}", Modifier.width(24.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary); Text(s) } }
         Text("WhatsApp calls start on the phone, so it must be unlocked. Extend Unlock with your car's Bluetooth keeps it unlocked while you drive.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("WA Dialer ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

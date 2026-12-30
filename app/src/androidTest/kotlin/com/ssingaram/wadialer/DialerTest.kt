@@ -1,5 +1,6 @@
 package com.ssingaram.wadialer
 
+import android.content.ComponentName
 import android.content.ContentProviderOperation
 import android.content.Intent
 import android.net.Uri
@@ -8,6 +9,9 @@ import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredName
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
+import android.support.v4.media.MediaBrowserCompat
+import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.PlaybackStateCompat
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
@@ -17,11 +21,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.ssingaram.wadialer.car.DialerCarService
+import com.ssingaram.wadialer.car.DialerBrowserService
 import com.ssingaram.wadialer.car.HomeScreen
 import com.ssingaram.wadialer.car.PeopleScreen
 import com.ssingaram.wadialer.car.PersonScreen
 import com.ssingaram.wadialer.ui.MainActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -111,9 +118,61 @@ class DialerTest {
     }
 
     @Test fun androidAutoCanSeeIt() {
-        val found = app.packageManager.queryIntentServices(
-            Intent("androidx.car.app.CarAppService").addCategory("androidx.car.app.category.CALLING").setPackage(app.packageName), 0)
-        assertEquals(DialerCarService::class.java.name, found.single().serviceInfo.name)
+        val pm = app.packageManager
+        val media = pm.queryIntentServices(Intent("android.media.browse.MediaBrowserService").setPackage(app.packageName), 0)
+        assertEquals(DialerBrowserService::class.java.name, media.single().serviceInfo.name)
+        assertTrue(pm.queryIntentServices(Intent("androidx.car.app.CarAppService").setPackage(app.packageName), 0).isEmpty())
+        val info = pm.getApplicationInfo(app.packageName, android.content.pm.PackageManager.GET_META_DATA)
+        val xml = app.resources.getXml(info.metaData.getInt("com.google.android.gms.car.application"))
+        while (xml.name != "uses") xml.next()
+        assertEquals("media", xml.getAttributeValue(null, "name"))
+    }
+
+    /** Connects the way Android Auto does and walks the lists. */
+    @Test fun carListsAndCall() {
+        lateinit var b: MediaBrowserCompat
+        val up = CountDownLatch(1)
+        ins.runOnMainSync {
+            b = MediaBrowserCompat(app, ComponentName(app, DialerBrowserService::class.java), object : MediaBrowserCompat.ConnectionCallback() {
+                override fun onConnected() = up.countDown()
+            }, null)
+            b.connect()
+        }
+        assertTrue("connect", up.await(10, TimeUnit.SECONDS))
+        fun kids(id: String): List<MediaBrowserCompat.MediaItem> {
+            val got = LinkedBlockingQueue<List<MediaBrowserCompat.MediaItem>>()
+            ins.runOnMainSync { b.subscribe(id, object : MediaBrowserCompat.SubscriptionCallback() {
+                override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowserCompat.MediaItem>) { got.offer(children) }
+            }) }
+            return got.poll(10, TimeUnit.SECONDS) ?: error("no answer for $id")
+        }
+        fun names(l: List<MediaBrowserCompat.MediaItem>) = l.map { it.description.title.toString() }
+        val root = kids(b.root)
+        assertEquals(listOf("Favourites", "Recent", "Contacts"), names(root))
+        assertTrue(root.all { it.isBrowsable })
+        val fav = kids(root[0].mediaId!!).single()
+        assertEquals("Test Aisha", fav.description.title); assertTrue(fav.isPlayable)
+        assertEquals("WhatsApp · Mobile", fav.description.subtitle.toString())
+        val t = kids(root[2].mediaId!!).single()
+        assertEquals("T", t.description.title)
+        val people = kids(t.mediaId!!)
+        assertEquals(listOf("Test Aisha", "Test Ben", "Test Chandra", "Test Devi"), names(people))
+        assertEquals(listOf("WhatsApp call", "Phone call", "Phone call"), names(kids(people[2].mediaId!!)))
+
+        val c = MediaControllerCompat(app, b.sessionToken)
+        fun state(want: Int) { val end = System.currentTimeMillis() + 8000; while (c.playbackState?.state != want && System.currentTimeMillis() < end) Thread.sleep(100); assertEquals(want, c.playbackState?.state) }
+        val before = Book.recents.value
+        c.transportControls.play(); Thread.sleep(800)
+        assertEquals("Play on its own must never call anyone", before, Book.recents.value)
+        c.transportControls.playFromMediaId(fav.mediaId, null)
+        state(PlaybackStateCompat.STATE_ERROR) // no WhatsApp on the emulator
+        assertEquals("WhatsApp isn't installed on this phone", c.playbackState.errorMessage.toString())
+        c.transportControls.playFromMediaId(people[1].mediaId, null)
+        state(PlaybackStateCompat.STATE_PAUSED)
+        assertEquals("Test Ben", c.metadata.description.title)
+        assertEquals("Test Ben", Book.recents.value.first().name)
+        Thread.sleep(2000); ui.executeShellCommand("input keyevent KEYCODE_ENDCALL")
+        ins.runOnMainSync { b.disconnect() }
     }
 
     private fun shot(name: String) { ui.waitForIdle(); Thread.sleep(700); ui.executeShellCommand("screencap -p /sdcard/Download/$name.png") }

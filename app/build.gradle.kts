@@ -18,8 +18,12 @@ android {
         versionCode = 1000 + release
         versionName = "$baseVersion.$release"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Calling apps are still a beta category in Android Auto. -PcarCategory=IOT builds the fallback.
-        manifestPlaceholders["carCategory"] = (findProperty("carCategory") as String?) ?: "CALLING"
+        // Android Auto shows apps from outside the Play Store only if they are media apps, so that is the default.
+        // -PcarMode=template builds the calling-app screens instead, which work only when installed from Google Play.
+        val template = findProperty("carMode") == "template"
+        manifestPlaceholders["carDesc"] = if (template) "car_template" else "car_media"
+        manifestPlaceholders["templateOn"] = "$template"
+        manifestPlaceholders["mediaOn"] = "${!template}"
     }
     signingConfigs {
         if (keyFile != null) create("personal") {
@@ -43,6 +47,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.media)
     implementation(libs.car.app)
     implementation(libs.car.projected)
     implementation(platform(libs.compose.bom))

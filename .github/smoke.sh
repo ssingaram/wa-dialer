@@ -3,12 +3,10 @@
 set -e
 mkdir -p shots
 AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
-"$AAPT" dump xmltree --file AndroidManifest.xml WADialer-*-main.apk > shots/manifest.txt
-grep -q 'androidx.car.app.category.CALLING' shots/manifest.txt
-"$AAPT" dump xmltree --file AndroidManifest.xml WADialer-*-fallback.apk | grep -q 'androidx.car.app.category.IOT'
+"$AAPT" dump xmltree --file AndroidManifest.xml WADialer-*.apk > shots/manifest.txt
+grep -q 'android.media.browse.MediaBrowserService' shots/manifest.txt
 if grep -E 'READ_SMS|RECEIVE_SMS|NOTIFICATION_LISTENER|BIND_ACCESSIBILITY' shots/manifest.txt; then echo "::error::Play Protect would block this"; exit 1; fi
-adb install WADialer-*-fallback.apk
-adb install -r WADialer-*-main.apk
+adb install WADialer-*.apk
 adb shell pm grant com.ssingaram.wadialer android.permission.READ_CONTACTS
 adb logcat -c
 adb shell am start -W -n com.ssingaram.wadialer/.ui.MainActivity
