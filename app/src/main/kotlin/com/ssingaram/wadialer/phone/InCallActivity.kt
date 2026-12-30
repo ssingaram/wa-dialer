@@ -9,6 +9,7 @@ import android.telecom.CallAudioState
 import android.telecom.PhoneAccountHandle
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -48,7 +49,7 @@ class InCallActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         val pm = getSystemService(PowerManager::class.java)
         if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK))
             near = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "wadialer:near").apply { setReferenceCounted(false) }
@@ -63,6 +64,8 @@ class InCallActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); act(intent) }
     private fun act(i: Intent?) { if (i?.action == ANSWER) Ongoing.answer() }
+    override fun onStart() { super.onStart(); Ongoing.onScreen.value = true }
+    override fun onStop() { Ongoing.onScreen.value = false; super.onStop() }
     override fun onDestroy() { near?.takeIf { it.isHeld }?.release(); super.onDestroy() }
 
     companion object {

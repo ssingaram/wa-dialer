@@ -210,14 +210,6 @@ class DialerTest {
         ui.findObject(By.desc("Hold")).click(); await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_HOLDING }
         ui.wait(Until.findObject(By.desc("Resume")), 5000).click(); await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_ACTIVE }
 
-        // Call waiting: answering the second call holds the first.
-        modem("call +6562223333")
-        await { Ongoing.calls.value.any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_RINGING } }
-        assertNotNull(ui.wait(Until.findObject(By.desc("Answer")), 8000)).also { shot("8-call-waiting") }
-        ui.findObject(By.desc("Answer")).click()
-        await { Ongoing.calls.value.run { size == 2 && any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_ACTIVE } && any { it.name == "Test Aisha" && it.state == android.telecom.Call.STATE_HOLDING } } }
-        ui.wait(Until.findObject(By.desc("End call")), 5000).click()
-        await { Ongoing.calls.value.size == 1 }
         hangUp()
 
         // A missed call reaches the history, and ringing stops cleanly.
@@ -230,6 +222,24 @@ class DialerTest {
         app.startActivity(Intent(Intent.ACTION_VIEW).setType("vnd.android.cursor.dir/calls").setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         assertNotNull(ui.wait(Until.findObject(By.textContains("Test Devi")), 8000))
         shot("9-history")
+    }
+
+    @Test fun callWaiting() {
+        modem("call +6591234567")
+        await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_RINGING }
+        app.startActivity(InCallActivity.open(app))
+        ui.wait(Until.findObject(By.desc("Answer")), 8000).click()
+        await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_ACTIVE }
+        Thread.sleep(2000)
+        // Answering the second call holds the first.
+        modem("call +6562223333")
+        await { Ongoing.calls.value.any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_RINGING } }
+        assertNotNull(ui.wait(Until.findObject(By.desc("Answer")), 8000)).also { shot("8-call-waiting") }
+        ui.findObject(By.desc("Answer")).click()
+        await { Ongoing.calls.value.run { size == 2 && any { it.name == "Test Ben" && it.state == android.telecom.Call.STATE_ACTIVE } && any { it.name == "Test Aisha" && it.state == android.telecom.Call.STATE_HOLDING } } }
+        ui.wait(Until.findObject(By.desc("End call")), 5000).click()
+        await { Ongoing.calls.value.size == 1 }
+        hangUp()
     }
 
     @Test fun phoneScreensAndCall() {

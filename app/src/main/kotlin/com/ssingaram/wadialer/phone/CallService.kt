@@ -46,6 +46,8 @@ object Ongoing {
     val calls: StateFlow<List<PhoneCall>> = list
     internal val sound = MutableStateFlow<CallAudioState?>(null)
     val audio: StateFlow<CallAudioState?> = sound
+    /** True while the call screen is in front, when a banner would only cover it. */
+    internal val onScreen = MutableStateFlow(false)
     internal var service: CallService? = null
 
     fun answer() { list.value.firstOrNull { it.ringing }?.call?.answer(VideoProfile.STATE_AUDIO_ONLY) }
@@ -81,6 +83,7 @@ class CallService : InCallService() {
         ))
         // Names appear as soon as contacts have loaded.
         scope.launch { Book.state.drop(1).collect { update() } }
+        scope.launch { Ongoing.onScreen.drop(1).collect { post() } }
     }
 
     override fun onDestroy() {
@@ -137,7 +140,7 @@ class CallService : InCallService() {
         val talk = live.firstOrNull { !it.ringing }
         val screen = PendingIntent.getActivity(this, 1, InCallActivity.open(this), PendingIntent.FLAG_IMMUTABLE)
         runCatching {
-            if (ring == null) notes.cancel(1) else {
+            if (ring == null || Ongoing.onScreen.value) notes.cancel(1) else {
                 val answer = PendingIntent.getActivity(this, 2, InCallActivity.open(this).setAction(InCallActivity.ANSWER), PendingIntent.FLAG_IMMUTABLE)
                 val b = NotificationCompat.Builder(this, INCOMING).setSmallIcon(R.drawable.ic_call).setCategory(NotificationCompat.CATEGORY_CALL)
                     .setPriority(NotificationCompat.PRIORITY_MAX).setOngoing(true).setContentIntent(screen).setFullScreenIntent(screen, true)
