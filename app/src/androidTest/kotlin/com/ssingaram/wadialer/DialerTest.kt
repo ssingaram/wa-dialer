@@ -258,6 +258,8 @@ class DialerTest {
 
     /** With two SIMs and no default, the phone asks; from the car it never does. */
     @Test fun choosesSim() = secondLine {
+        ui.executeShellCommand("cmd telecom set-user-selected-outgoing-phone-account")
+        await { app.getSystemService(android.telecom.TelecomManager::class.java).getDefaultOutgoingPhoneAccount("tel") == null }
         Calls.sim(app, "Test Ben", "+6562223333")
         await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_SELECT_PHONE_ACCOUNT }
         val b = ui.wait(Until.findObject(By.textContains("Second line")), 8000)
@@ -266,14 +268,17 @@ class DialerTest {
         await { Ongoing.calls.value.singleOrNull()?.state == android.telecom.Call.STATE_ACTIVE }
         hangUp()
         Calls.sim(app, "Test Ben", "+6562223333", true)
-        await { Ongoing.calls.value.singleOrNull()?.state in listOf(android.telecom.Call.STATE_DIALING, android.telecom.Call.STATE_ACTIVE) }
+        val states = mutableSetOf<Int>()
+        val stop = System.currentTimeMillis() + 4000
+        while (System.currentTimeMillis() < stop) { Ongoing.calls.value.forEach { states += it.state }; Thread.sleep(20) }
+        assertTrue("$states", states.isNotEmpty() && android.telecom.Call.STATE_SELECT_PHONE_ACCOUNT !in states)
         hangUp()
         Sims.choose(app, FakeLine.handle(app))
         Calls.sim(app, "Test Ben", "+6562223333")
         await { Ongoing.calls.value.singleOrNull()?.run { state == android.telecom.Call.STATE_ACTIVE && call.details.accountHandle == FakeLine.handle(app) } == true }
     }
 
-    @Test fun phoneScreensAndCall() {
+    @Test fun phoneScreensAndCall() = secondLine {
         ui.pressHome()
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertNotNull(ui.wait(Until.findObject(By.desc("WhatsApp call to Test Aisha")), 15000))
@@ -286,6 +291,8 @@ class DialerTest {
         assertNotNull(ui.wait(Until.findObject(By.text("Use WhatsApp first")), 8000))
         shot("3-setup")
         assertEquals(Calls.Outcome.NO_WHATSAPP, Calls.whatsApp(app, "Test Aisha", Book.find("91234567")!!.second, true))
+        // The emulator's own network hangs up at once, so use the simulated line.
+        Sims.choose(app, FakeLine.handle(app))
         assertEquals(Calls.Outcome.STARTED, Calls.sim(app, "Test Ben", "+6562223333"))
         assertEquals("Test Ben", Book.recents.value.first().name)
         // As the default phone app, our own call screen must open by itself.
