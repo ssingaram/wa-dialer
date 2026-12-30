@@ -223,7 +223,7 @@ private fun MessageButton(name: String, l: Line, button: @Composable (() -> Unit
 private fun Compose(name: String, l: Line, close: () -> Unit) {
     val c = LocalContext.current
     var text by rememberSaveable { mutableStateOf("") }
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp).imePadding(), Arrangement.spacedBy(10.dp)) {
             Text("Message $name", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Type a message") }, minLines = 3, maxLines = 6)
@@ -260,7 +260,7 @@ private fun Keypad(number: String, set: (String) -> Unit) {
                     Text("Not found on WhatsApp", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 enough -> {
-                    Text("Not saved. The green button opens its WhatsApp chat.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Not saved. The green button opens its WhatsApp chat.", textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton({
                         runCatching {
                             c.startActivity(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE, number))
