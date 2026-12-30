@@ -200,12 +200,41 @@ private fun PersonRow(p: Person) {
 @Composable
 private fun CallButtons(name: String, l: Line) {
     val c = LocalContext.current
+    if (l.number.isNotBlank()) MessageButton(name, l) { open -> IconButton(open) { Icon(Icons.AutoMirrored.Filled.Message, "Message $name", tint = MaterialTheme.colorScheme.primary) } }
     if (l.wa != null) FilledIconButton({ report(c, Calls.whatsApp(c, name, l), name) },
         colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)) {
         Icon(painterResource(R.drawable.ic_net_call), "WhatsApp call to $name")
     }
     if (l.number.isNotBlank()) FilledTonalIconButton({ report(c, Calls.sim(c, name, l.number), name) }) {
         Icon(Icons.Filled.Call, "Phone call to $name")
+    }
+}
+
+/** A button that opens the message sheet for one number. */
+@Composable
+private fun MessageButton(name: String, l: Line, button: @Composable (() -> Unit) -> Unit) {
+    var writing by remember { mutableStateOf(false) }
+    button { writing = true }
+    if (writing) Compose(name, l) { writing = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Compose(name: String, l: Line, close: () -> Unit) {
+    val c = LocalContext.current
+    var text by rememberSaveable { mutableStateOf("") }
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp).imePadding(), Arrangement.spacedBy(10.dp)) {
+            Text("Message $name", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Type a message") }, minLines = 3, maxLines = 6)
+            listOf("I'm on my way", "I'll call you back soon", "Please call me when you're free").forEach { t -> SuggestionChip({ text = t }, { Text(t) }) }
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                Button({ val o = Messages.whatsApp(c, l.number, text); report(c, o, name); if (o == Calls.Outcome.STARTED) close() }, Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)) { Text("WhatsApp") }
+                FilledTonalButton({ if (Messages.sms(c, l.number, text)) close() else Toast.makeText(c, "No SMS app found", Toast.LENGTH_LONG).show() }, Modifier.weight(1f)) { Text("SMS") }
+            }
+            Text("The chat opens with your message typed in. Tap Send there.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -231,7 +260,7 @@ private fun Keypad(number: String, set: (String) -> Unit) {
                     Text("Not found on WhatsApp", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 enough -> {
-                    Text("Save this number to check it for WhatsApp", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Not saved. The green button opens its WhatsApp chat.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton({
                         runCatching {
                             c.startActivity(Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI).putExtra(ContactsContract.Intents.Insert.PHONE, number))
@@ -239,6 +268,7 @@ private fun Keypad(number: String, set: (String) -> Unit) {
                     }) { Text("Save contact") }
                 }
             }
+            if (enough) MessageButton(name, Line(number, "", null)) { open -> TextButton(open) { Text("Message") } }
         }
         listOf("123", "456", "789", "*0#").forEach { keys ->
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
@@ -265,9 +295,10 @@ private fun Keypad(number: String, set: (String) -> Unit) {
             Round(Icons.Filled.Call, "Phone call", number.isNotEmpty(), MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary) {
                 report(c, Calls.sim(c, name, number), name)
             }
-            FilledIconButton({ report(c, Calls.whatsApp(c, name, line), name) }, Modifier.size(66.dp), enabled = line.wa != null,
+            // WhatsApp only takes direct calls for saved contacts; for other numbers its chat opens, with the call button at the top.
+            FilledIconButton({ report(c, if (line.wa != null) Calls.whatsApp(c, name, line) else Messages.whatsApp(c, number), name) }, Modifier.size(66.dp), enabled = line.wa != null || (enough && hit == null),
                 colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)) {
-                Icon(painterResource(R.drawable.ic_net_call), "WhatsApp call", Modifier.size(30.dp))
+                Icon(painterResource(R.drawable.ic_net_call), if (line.wa != null) "WhatsApp call" else "Open WhatsApp chat", Modifier.size(30.dp))
             }
             Box(Modifier.size(66.dp).clip(CircleShape).combinedClickable(enabled = number.isNotEmpty(), onLongClickLabel = "Clear", onLongClick = { set("") }) { set(number.dropLast(1)) }, Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.Backspace, "Delete")

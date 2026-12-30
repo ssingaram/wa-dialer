@@ -88,6 +88,18 @@ class DialerTest {
         assertNull(Numbers.fromWhatsApp("998877@lid", "Voice call"))
     }
 
+    @Test fun messageLinks() {
+        assertEquals("6591234567", Messages.full("9123 4567", "SG"))
+        assertEquals("6591861169", Messages.full("65 9186 1169", "SG"))
+        assertEquals("60123456789", Messages.full("+60 12-345 6789", "SG"))
+        assertEquals("60123456789", Messages.full("0060123456789", "SG"))
+        val i = Messages.whatsAppIntent("9123 4567", "On my way & 5 min late?", "SG", Book.WA)
+        assertEquals("6591234567", i.data!!.getQueryParameter("phone"))
+        assertEquals("On my way & 5 min late?", i.data!!.getQueryParameter("text"))
+        assertEquals(Book.WA, i.`package`)
+        assertEquals("+6591234567", Messages.smsIntent("+6591234567", "Hi").data!!.schemeSpecificPart)
+    }
+
     @Test fun findsWhatsAppPerNumber() {
         val p = Book.state.value.people.associateBy { it.name }
         assertNotNull(p["Test Aisha"]!!.lines.single().wa)
@@ -287,6 +299,15 @@ class DialerTest {
         app.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:91234567")).setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         assertNotNull(ui.wait(Until.findObject(By.text("On WhatsApp")), 8000))
         shot("2-keypad")
+        ui.findObject(By.text("Message")).click()
+        ui.wait(Until.findObject(By.text("I'm on my way")), 8000).click()
+        assertNotNull(ui.wait(Until.findObject(By.clazz("android.widget.EditText").text("I'm on my way")), 5000))
+        shot("2b-message")
+        ui.findObject(By.text("SMS")).click()
+        assertTrue("SMS app opens", ui.wait(Until.gone(By.pkg(app.packageName)), 8000))
+        app.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:+6598765432")).setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        assertTrue(ui.wait(Until.findObject(By.desc("Open WhatsApp chat")), 8000).isEnabled)
+        shot("2c-unsaved")
         ui.findObject(By.text("Setup")).click()
         assertNotNull(ui.wait(Until.findObject(By.text("Use WhatsApp first")), 8000))
         shot("3-setup")
