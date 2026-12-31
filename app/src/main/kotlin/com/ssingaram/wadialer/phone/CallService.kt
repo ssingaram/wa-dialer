@@ -163,12 +163,12 @@ class CallService : InCallService() {
         val ring = live.firstOrNull { it.ringing }
         val talk = live.firstOrNull { !it.ringing }
         // Posting the same thing again can cancel the full-screen launch that is under way.
-        val key = listOf(ring?.name, ring?.sim, talk?.name, talk?.state, talk?.since, Ongoing.onScreen.value)
-        if (key == posted) return
+        val key = if (ring == null || Ongoing.onScreen.value) null else listOf(ring.call, ring.name, ring.sim)
+        val same = key != null && key == posted
         posted = key
         val screen = PendingIntent.getActivity(this, 1, InCallActivity.open(this), PendingIntent.FLAG_IMMUTABLE)
         runCatching {
-            if (ring == null || Ongoing.onScreen.value) notes.cancel(1) else {
+            if (ring == null || Ongoing.onScreen.value) notes.cancel(1) else if (!same) {
                 val answer = PendingIntent.getActivity(this, 2, InCallActivity.open(this).setAction(InCallActivity.ANSWER), PendingIntent.FLAG_IMMUTABLE)
                 val b = NotificationCompat.Builder(this, INCOMING).setSmallIcon(R.drawable.ic_call).setCategory(NotificationCompat.CATEGORY_CALL)
                     .setPriority(NotificationCompat.PRIORITY_MAX).setOngoing(true).setContentIntent(screen).setFullScreenIntent(screen, true)

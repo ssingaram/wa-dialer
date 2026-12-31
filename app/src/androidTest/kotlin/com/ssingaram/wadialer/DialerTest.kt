@@ -78,6 +78,13 @@ class DialerTest {
         await { Book.state.value.people.run { size == 4 && count { it.onWhatsApp } == 3 } }
     }
 
+    /** A failed test must not leave its call open for the next one. */
+    @org.junit.After fun endCalls() {
+        ins.runOnMainSync { Ongoing.calls.value.forEach { it.call.disconnect() } }
+        val end = System.currentTimeMillis() + 5000
+        while (Ongoing.calls.value.isNotEmpty() && System.currentTimeMillis() < end) Thread.sleep(100)
+    }
+
     @Test fun numbersMatch() {
         assertTrue(Numbers.same("9123 4567", "+6591234567"))
         assertTrue(Numbers.same("012-345 6789", "+60123456789"))
@@ -240,6 +247,7 @@ class DialerTest {
         ui.findObject(By.desc("Answer")).click()
         await { Ongoing.calls.value.single().state == android.telecom.Call.STATE_ACTIVE }
         assertNotNull(ui.wait(Until.findObject(By.desc("Mute")), 8000))
+        Thread.sleep(1500) // Android resets mute at the moment a call connects
         ui.findObject(By.desc("Mute")).click(); await { Ongoing.audio.value?.isMuted == true }
         ui.findObject(By.desc("Speaker")).click(); await { Ongoing.audio.value?.route == android.telecom.CallAudioState.ROUTE_SPEAKER }
         shot("7-in-call")
