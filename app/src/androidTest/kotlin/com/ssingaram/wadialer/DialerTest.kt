@@ -339,7 +339,7 @@ class DialerTest {
         // The emulator's own network hangs up at once, so use the simulated line.
         Sims.choose(app, FakeLine.handle(app))
         assertEquals(Calls.Outcome.STARTED, Calls.sim(app, "Test Ben", "+6562223333"))
-        assertEquals("Test Ben", Book.recents.value.first().name)
+        assertEquals("Test Ben", Book.nameFor(Book.recents.value.first()))
         // As the default phone app, our own call screen must open by itself.
         val seen = java.util.Collections.synchronizedList(mutableListOf<String>())
         val end = System.currentTimeMillis() + 12000
