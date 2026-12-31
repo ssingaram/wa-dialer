@@ -100,6 +100,30 @@ class DialerTest {
         assertEquals("+6591234567", Messages.smsIntent("+6591234567", "Hi").data!!.schemeSpecificPart)
     }
 
+    /** The app itself plays WhatsApp here, once behaving and once closing the request. */
+    @Test fun whatsAppHandOver() {
+        ui.executeShellCommand("appops set ${app.packageName} SYSTEM_ALERT_WINDOW allow")
+        val real = Book.find("91234567")!!.second
+        val line = real.copy(number = "+6591234567", wa = real.wa!!.copy(app = app.packageName))
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertNotNull(ui.wait(Until.findObject(By.desc("WhatsApp call to Test Aisha")), 15000))
+        fun ends(s: WaLink.Step) { val end = System.currentTimeMillis() + 15000; while (WaLink.step.value != s && System.currentTimeMillis() < end) Thread.sleep(50); assertEquals(WaLink.last(app), s, WaLink.step.value) }
+        FakeCall.works = true
+        for (car in listOf(false, true)) {
+            WaLink.set(app, WaLink.Step.NONE); FakeCall.opened = 0
+            assertEquals(Calls.Outcome.STARTED, Calls.whatsApp(app, "Test Aisha", line, car))
+            ends(WaLink.Step.CALLING)
+            assertEquals(1, FakeCall.opened)
+            assertEquals("must not use NEW_TASK", 0, FakeCall.flags and FakeCall.NEW_TASK)
+            ui.pressBack(); Thread.sleep(1500)
+        }
+        FakeCall.works = false; FakeChat.phone = null
+        Calls.whatsApp(app, "Test Aisha", line, true)
+        ends(WaLink.Step.CHAT)
+        await { FakeChat.phone == "6591234567" }
+        ui.pressHome()
+    }
+
     @Test fun findsWhatsAppPerNumber() {
         val p = Book.state.value.people.associateBy { it.name }
         assertNotNull(p["Test Aisha"]!!.lines.single().wa)

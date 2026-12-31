@@ -2,7 +2,25 @@
 <!-- For tests only; none of this is in the released app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <application>
+        <activity
+            android:name=".FakeCall"
+            android:exported="true"
+            android:permission="android.permission.CALL_PHONE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="vnd.android.cursor.item/vnd.com.whatsapp.voip.call" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".FakeChat" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="https" android:host="api.whatsapp.com" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".FakeLine"
             android:exported="true"

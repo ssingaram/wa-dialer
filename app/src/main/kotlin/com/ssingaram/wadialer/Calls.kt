@@ -14,7 +14,6 @@ import android.provider.ContactsContract.Data
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.view.Display
-import android.widget.Toast
 
 object Calls {
     enum class Outcome { STARTED, UNLOCK_PHONE, NEEDS_CALL_PERMISSION, NEEDS_ON_TOP, NO_WHATSAPP, FAILED }
@@ -24,7 +23,6 @@ object Calls {
     fun whatsAppIntent(e: WaEntry): Intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(ContentUris.withAppendedId(Data.CONTENT_URI, e.id), e.mime)
         .setPackage(e.app)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** Uses WhatsApp when the number is on it and the user prefers it; otherwise the SIM. */
     fun auto(c: Context, name: String, line: Line, fromCar: Boolean = false): Outcome =
@@ -37,13 +35,15 @@ object Calls {
             // Android stops apps opening screens from the background unless "Appear on top" is on.
             if (!Settings.canDrawOverlays(c)) return Outcome.NEEDS_ON_TOP
             val app = c.applicationContext
-            val i = Intent(app, WaCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra("id", e.id).putExtra("mime", e.mime).putExtra("app", e.app)
+            val i = WaLink.intent(app, e, name, line.number).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            WaLink.set(app, WaLink.Step.ASKED)
             val onPhone = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
             if (runCatching { app.startActivity(i, onPhone) }.isFailure) return Outcome.FAILED
             if (app.getSystemService(KeyguardManager::class.java).isDeviceLocked) Outcome.UNLOCK_PHONE else Outcome.STARTED
         } else {
-            if (runCatching { c.startActivity(whatsAppIntent(e)) }.isFailure) return Outcome.FAILED
+            val i = WaLink.intent(c, e, name, line.number)
+            if (c !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { c.startActivity(i) }.isFailure) return Outcome.FAILED
             Outcome.STARTED
         }
         Book.remember(Recent(name, line.number, true, System.currentTimeMillis()))
@@ -76,29 +76,5 @@ object Calls {
         Outcome.NEEDS_ON_TOP -> "Turn on \"Appear on top\" in WA Dialer's Setup tab"
         Outcome.NO_WHATSAPP -> "WhatsApp isn't installed on this phone"
         Outcome.FAILED -> "The call couldn't be started"
-    }
-}
-
-/** Opens the WhatsApp call on the phone after a tap on the car screen, unlocking first if needed. */
-class WaCallActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) { finish(); return }
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        val guard = getSystemService(KeyguardManager::class.java)
-        if (!guard.isKeyguardLocked) return go()
-        guard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
-            override fun onDismissSucceeded() = go()
-            override fun onDismissCancelled() = finish()
-            override fun onDismissError() = finish()
-        })
-    }
-
-    private fun go() {
-        val e = WaEntry(intent.getLongExtra("id", -1), intent.getStringExtra("mime").orEmpty(), intent.getStringExtra("app").orEmpty())
-        runCatching { startActivity(Calls.whatsAppIntent(e)) }
-            .onFailure { Toast.makeText(this, Calls.message(Calls.Outcome.FAILED, ""), Toast.LENGTH_LONG).show() }
-        finish()
     }
 }

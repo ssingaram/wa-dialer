@@ -16,6 +16,8 @@ import com.ssingaram.wadialer.Calls
 import com.ssingaram.wadialer.Line
 import com.ssingaram.wadialer.Person
 import com.ssingaram.wadialer.R
+import com.ssingaram.wadialer.WaLink
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -151,10 +153,25 @@ class DialerBrowserService : MediaBrowserServiceCompat() {
             title(name, if (wa) "WhatsApp call" else "Phone call")
             val out = if (wa) Calls.whatsApp(this@DialerBrowserService, name, line, true) else Calls.sim(this@DialerBrowserService, name, number, true)
             when (out) {
-                Calls.Outcome.STARTED -> show(PlaybackStateCompat.STATE_PAUSED)
+                Calls.Outcome.STARTED -> { show(PlaybackStateCompat.STATE_PAUSED); if (wa) follow(name, line) }
                 Calls.Outcome.UNLOCK_PHONE -> { title(name, Calls.message(out, name)); show(PlaybackStateCompat.STATE_PAUSED) }
                 else -> show(PlaybackStateCompat.STATE_ERROR, Calls.message(out, name))
             }
+        }
+    }
+
+    /** Reports on the car screen what WhatsApp actually did. */
+    private suspend fun follow(name: String, line: Line) {
+        val c = this@DialerBrowserService
+        if (withTimeoutOrNull(3000) { WaLink.step.first { it != WaLink.Step.ASKED } } == null) {
+            WaLink.set(c, WaLink.Step.BLOCKED)
+            line.wa?.let { WaLink.prompt(c, WaLink.intent(c, it, name, line.number), name) }
+            return show(PlaybackStateCompat.STATE_ERROR, "Tap the WA Dialer notification on your phone to call $name")
+        }
+        when (withTimeoutOrNull(6000) { WaLink.step.first { it != WaLink.Step.ASKED && it != WaLink.Step.OPENED } }) {
+            WaLink.Step.CALLING -> title(name, "Calling on WhatsApp")
+            WaLink.Step.CHAT, WaLink.Step.REFUSED -> show(PlaybackStateCompat.STATE_ERROR, "WhatsApp didn't start the call. Its chat is open on your phone.")
+            else -> title(name, "WhatsApp is open on your phone")
         }
     }
 

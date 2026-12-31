@@ -410,6 +410,10 @@ private fun Setup(book: BookState, request: () -> Unit) {
             "Unplug and reconnect the phone to the car. WA Dialer sits with the music apps.",
         ).forEachIndexed { i, s -> Row { Text("${i + 1}", Modifier.width(24.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary); Text(s) } }
         Text("WhatsApp calls start on the phone, so it must be unlocked. Extend Unlock with your car's Bluetooth keeps it unlocked while you drive.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val waVersion = remember(tick) { Messages.whatsAppApp(c)?.let { runCatching { c.packageManager.getPackageInfo(it, 0).versionName }.getOrNull() } }
+        val lastTry = remember(tick) { WaLink.last(c) }
+        if (waVersion != null || lastTry != null) Text(listOfNotNull(waVersion?.let { "WhatsApp $it" }, lastTry?.let { "Last WhatsApp call: $it" }).joinToString("\n"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("WA Dialer ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
