@@ -332,6 +332,10 @@ class DialerTest {
         app.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:+6598765432")).setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         assertTrue(ui.wait(Until.findObject(By.desc("Open WhatsApp chat")), 8000).isEnabled)
         shot("2c-unsaved")
+        // Coming back from the SMS app can leave the test reading a stale copy of the screen, so start afresh.
+        ui.pressHome()
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertNotNull(ui.wait(Until.findObject(By.desc("WhatsApp call to Test Aisha")), 15000))
         ui.wait(Until.findObject(By.text("Setup")), 8000).click()
         assertNotNull(ui.wait(Until.findObject(By.text("Use WhatsApp first")), 8000))
         shot("3-setup")
