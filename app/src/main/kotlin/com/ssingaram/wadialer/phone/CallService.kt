@@ -1,5 +1,6 @@
 package com.ssingaram.wadialer.phone
 
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -7,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
@@ -22,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -98,7 +101,26 @@ class CallService : InCallService() {
         update()
         val ringing = call.state == Call.STATE_RINGING
         // A ringing call normally shows through its notification: a banner, or the full screen when locked.
-        if (!ringing || !notes.areNotificationsEnabled() || !Phone.canFillScreen(this)) show()
+        if (!ringing || !notes.areNotificationsEnabled() || !Phone.canFillScreen(this) || dark()) show()
+        if (ringing) scope.launch {
+            // Android's lock-screen notification sometimes leaves the screen off, so make sure the caller is visible.
+            repeat(5) {
+                delay(1200)
+                if (Ongoing.list.value.none { it.ringing } || !dark()) return@launch
+                wake(); show()
+            }
+        }
+    }
+
+    /** Screen off, or locked without our call screen on top of the lock. */
+    private fun dark(): Boolean {
+        val on = getSystemService(PowerManager::class.java).isInteractive
+        return !on || (getSystemService(KeyguardManager::class.java).isKeyguardLocked && !Ongoing.onScreen.value)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wake() = runCatching {
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "wadialer:ring").acquire(3000)
     }
 
     override fun onCallRemoved(call: Call) { call.unregisterCallback(watcher); update() }
@@ -134,10 +156,16 @@ class CallService : InCallService() {
 
     private fun intent(code: Int, action: String) = PendingIntent.getBroadcast(this, code, Intent(this, CallActions::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
 
+    private var posted: Any? = null
+
     private fun post() {
         val live = Ongoing.list.value.filter { it.ended == null }
         val ring = live.firstOrNull { it.ringing }
         val talk = live.firstOrNull { !it.ringing }
+        // Posting the same thing again can cancel the full-screen launch that is under way.
+        val key = listOf(ring?.name, ring?.sim, talk?.name, talk?.state, talk?.since, Ongoing.onScreen.value)
+        if (key == posted) return
+        posted = key
         val screen = PendingIntent.getActivity(this, 1, InCallActivity.open(this), PendingIntent.FLAG_IMMUTABLE)
         runCatching {
             if (ring == null || Ongoing.onScreen.value) notes.cancel(1) else {
