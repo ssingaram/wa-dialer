@@ -2,6 +2,8 @@ package com.ssingaram.wadialer.car
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Bundle
 import android.support.v4.media.MediaBrowserCompat.MediaItem
@@ -13,6 +15,7 @@ import androidx.media.MediaBrowserServiceCompat
 import com.ssingaram.wadialer.Book
 import com.ssingaram.wadialer.BookState
 import com.ssingaram.wadialer.Calls
+import com.ssingaram.wadialer.CarLaunch
 import com.ssingaram.wadialer.Line
 import com.ssingaram.wadialer.Person
 import com.ssingaram.wadialer.R
@@ -153,22 +156,25 @@ class DialerBrowserService : MediaBrowserServiceCompat() {
             title(name, if (wa) "WhatsApp call" else "Phone call")
             val out = if (wa) Calls.whatsApp(this@DialerBrowserService, name, line, true) else Calls.sim(this@DialerBrowserService, name, number, true)
             when (out) {
-                Calls.Outcome.STARTED -> { show(PlaybackStateCompat.STATE_PAUSED); if (wa) follow(name, line) }
-                Calls.Outcome.UNLOCK_PHONE -> { title(name, Calls.message(out, name)); show(PlaybackStateCompat.STATE_PAUSED) }
+                Calls.Outcome.STARTED -> { show(PlaybackStateCompat.STATE_PAUSED); if (wa) follow(name) }
+                Calls.Outcome.UNLOCK_PHONE -> { title(name, Calls.message(out, name)); show(PlaybackStateCompat.STATE_PAUSED); follow(name) }
                 else -> show(PlaybackStateCompat.STATE_ERROR, Calls.message(out, name))
             }
         }
     }
 
     /** Reports on the car screen what WhatsApp actually did. */
-    private suspend fun follow(name: String, line: Line) {
-        val c = this@DialerBrowserService
-        if (withTimeoutOrNull(3000) { WaLink.step.first { it != WaLink.Step.ASKED } } == null) {
-            WaLink.set(c, WaLink.Step.BLOCKED)
-            line.wa?.let { WaLink.prompt(c, WaLink.intent(c, it, name, line.number), name) }
-            return show(PlaybackStateCompat.STATE_ERROR, "Tap the WA Dialer notification on your phone to call $name")
+    private suspend fun follow(name: String) {
+        // A locked phone needs time for the PIN or fingerprint.
+        val patience = if (CarLaunch.locked(this)) 50_000L else 7_000L
+        val first = withTimeoutOrNull(patience) { WaLink.step.first { it != WaLink.Step.ASKED } }
+        if (first == null || first == WaLink.Step.BLOCKED) {
+            show(PlaybackStateCompat.STATE_ERROR, "Tap the green WA Dialer banner on your phone to call $name")
+            // The tap may still come; then say what happened.
+            if (withTimeoutOrNull(45_000) { WaLink.step.first { it == WaLink.Step.CALLING } } == null) return
+            show(PlaybackStateCompat.STATE_PAUSED)
         }
-        when (withTimeoutOrNull(6000) { WaLink.step.first { it != WaLink.Step.ASKED && it != WaLink.Step.OPENED } }) {
+        when (withTimeoutOrNull(patience) { WaLink.step.first { it != WaLink.Step.ASKED && it != WaLink.Step.OPENED } }) {
             WaLink.Step.CALLING -> title(name, "Calling on WhatsApp")
             WaLink.Step.CHAT, WaLink.Step.REFUSED -> show(PlaybackStateCompat.STATE_ERROR, "WhatsApp didn't start the call. Its chat is open on your phone.")
             else -> title(name, "WhatsApp is open on your phone")
@@ -176,7 +182,18 @@ class DialerBrowserService : MediaBrowserServiceCompat() {
     }
 
     private fun title(t: String, s: String) = session.setMetadata(MediaMetadataCompat.Builder()
-        .putString(MediaMetadataCompat.METADATA_KEY_TITLE, t).putString(MediaMetadataCompat.METADATA_KEY_ARTIST, s).build())
+        .putString(MediaMetadataCompat.METADATA_KEY_TITLE, t).putString(MediaMetadataCompat.METADATA_KEY_ARTIST, s)
+        .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1) // no length, so no 0:00 progress bar
+        .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art).build())
+
+    /** Fills the picture box of the music layout. */
+    private val art by lazy {
+        val b = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(b)
+        canvas.drawColor(0xFF1D2B4F.toInt())
+        getDrawable(R.drawable.ic_net_call_green)?.run { setBounds(128, 128, 384, 384); draw(canvas) }
+        b
+    }
 
     private fun show(state: Int, error: String? = null) {
         val b = PlaybackStateCompat.Builder().setActions(PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID).setState(state, 0, 0f)

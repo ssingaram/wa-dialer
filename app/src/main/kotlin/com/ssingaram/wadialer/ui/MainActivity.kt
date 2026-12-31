@@ -400,6 +400,11 @@ private fun Setup(book: BookState, request: () -> Unit) {
             runCatching { c.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, self)) }
         }
         if (!onTop) TextButton({ runCatching { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self)) } }) { Text("Open App info") }
+        if (Build.MANUFACTURER.lowercase() in listOf("oppo", "oneplus", "realme")) Column {
+            Text("Background use on this phone", style = MaterialTheme.typography.titleMedium)
+            Text("In App info, open Battery usage and turn on Allow background activity and Allow auto launch. Without them this phone may stop calls started from the car.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton({ runCatching { c.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, self)) } }) { Text("Open App info") }
+        }
         HorizontalDivider()
         Text("Show it in Android Auto", style = MaterialTheme.typography.titleMedium)
         listOf(
@@ -412,7 +417,7 @@ private fun Setup(book: BookState, request: () -> Unit) {
         Text("WhatsApp calls start on the phone, so it must be unlocked. Extend Unlock with your car's Bluetooth keeps it unlocked while you drive.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         val waVersion = remember(tick) { Messages.whatsAppApp(c)?.let { runCatching { c.packageManager.getPackageInfo(it, 0).versionName }.getOrNull() } }
         val lastTry = remember(tick) { WaLink.last(c) }
-        if (waVersion != null || lastTry != null) Text(listOfNotNull(waVersion?.let { "WhatsApp $it" }, lastTry?.let { "Last WhatsApp call: $it" }).joinToString("\n"),
+        if (waVersion != null || lastTry != null) Text(listOfNotNull(waVersion?.let { "WhatsApp $it" }, lastTry?.let { "Last WhatsApp call: $it" + if (WaLink.route > 0) " (route ${WaLink.route})" else "" }).joinToString("\n"),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("WA Dialer ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

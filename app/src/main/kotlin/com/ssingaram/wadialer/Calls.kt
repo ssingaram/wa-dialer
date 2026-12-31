@@ -2,8 +2,6 @@ package com.ssingaram.wadialer
 
 import android.Manifest
 import android.app.Activity
-import android.app.ActivityOptions
-import android.app.KeyguardManager
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -13,7 +11,6 @@ import android.os.Bundle
 import android.provider.ContactsContract.Data
 import android.provider.Settings
 import android.telecom.TelecomManager
-import android.view.Display
 
 object Calls {
     enum class Outcome { STARTED, UNLOCK_PHONE, NEEDS_CALL_PERMISSION, NEEDS_ON_TOP, NO_WHATSAPP, FAILED }
@@ -34,12 +31,8 @@ object Calls {
         val out = if (fromCar) {
             // Android stops apps opening screens from the background unless "Appear on top" is on.
             if (!Settings.canDrawOverlays(c)) return Outcome.NEEDS_ON_TOP
-            val app = c.applicationContext
-            val i = WaLink.intent(app, e, name, line.number).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            WaLink.set(app, WaLink.Step.ASKED)
-            val onPhone = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
-            if (runCatching { app.startActivity(i, onPhone) }.isFailure) return Outcome.FAILED
-            if (app.getSystemService(KeyguardManager::class.java).isDeviceLocked) Outcome.UNLOCK_PHONE else Outcome.STARTED
+            CarLaunch.start(c, e, name, line.number)
+            if (CarLaunch.locked(c)) Outcome.UNLOCK_PHONE else Outcome.STARTED
         } else {
             val i = WaLink.intent(c, e, name, line.number)
             if (c !is Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

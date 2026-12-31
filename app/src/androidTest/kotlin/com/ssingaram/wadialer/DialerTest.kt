@@ -124,6 +124,25 @@ class DialerTest {
             assertEquals("must not use NEW_TASK", 0, FakeCall.flags and FakeCall.NEW_TASK)
             ui.pressBack(); Thread.sleep(1500)
         }
+        // From the car with the app out of sight: first way, second way, then both refused and a tap on the banner.
+        for (n in 0..2) {
+            ui.pressHome(); Thread.sleep(1000)
+            CarLaunch.refuse = n; FakeCall.opened = 0
+            Calls.whatsApp(app, "Test Aisha", line, true)
+            if (n == 2) {
+                ends(WaLink.Step.BLOCKED)
+                val b = ui.wait(Until.findObject(By.textStartsWith("Tap here to call Test Aisha")), 8000)
+                shot("3b-banner")
+                b.click()
+            }
+            ends(WaLink.Step.CALLING)
+            if (n < 2) assertEquals(n + 1, WaLink.route)
+            Thread.sleep(2500)
+            assertEquals("exactly one call", 1, FakeCall.opened)
+            assertFalse("banner gone", ui.hasObject(By.textContains("Test Aisha on WhatsApp")))
+            ui.pressBack(); Thread.sleep(1500)
+        }
+        CarLaunch.refuse = 0
         FakeCall.works = false; FakeChat.phone = null
         Calls.whatsApp(app, "Test Aisha", line, true)
         ends(WaLink.Step.CHAT)

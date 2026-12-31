@@ -29,6 +29,12 @@ object WaLink {
     }
 
     val step = MutableStateFlow(Step.NONE)
+    /** Which way in worked from the car: 1 is the direct one. Shown in Setup. */
+    internal var route = 0
+    private var done = 0L
+
+    /** True once per request, however many routes deliver it. */
+    fun first(request: Long): Boolean = (request == 0L || request != done).also { done = request }
     private fun prefs(c: Context) = c.getSharedPreferences("dialer", Context.MODE_PRIVATE)
     fun last(c: Context): String? = prefs(c).getString("waLast", null)
 
@@ -62,7 +68,7 @@ class WaCallActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState != null) { finish(); return }
+        if (savedInstanceState != null || !WaLink.first(intent.getLongExtra("request", 0))) { finish(); return }
         WaLink.set(this, WaLink.Step.OPENED)
         getSystemService(NotificationManager::class.java).cancel(9)
         setShowWhenLocked(true)
