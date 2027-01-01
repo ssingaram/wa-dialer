@@ -34,15 +34,18 @@ class HelperService : AccessibilityService() {
 
     private fun look() {
         if (!armed()) return
-        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return note("no window")
         val app = root.packageName?.toString()
+        note("window of $app")
         if (app != Book.WA && app != Book.WA_BUSINESS && !(testing() && app == packageName)) return
         val all = mutableListOf<AccessibilityNodeInfo>()
         collect(root, all)
-        val button = pick(all.map { Seen(it.text?.toString().orEmpty(), it.viewIdResourceName.orEmpty()) }, number, name) ?: return
+        val button = pick(all.map { Seen(it.text?.toString().orEmpty(), it.viewIdResourceName.orEmpty()) }, number, name) ?: return note("no question among ${all.size} items")
         var n: AccessibilityNodeInfo? = all[button]
         while (n != null && !n.isClickable) n = n.parent
-        if (n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) { until = 0; pressed++ }
+        val ok = n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+        note("press: $ok")
+        if (ok) { until = 0; pressed++ }
     }
 
     private fun collect(n: AccessibilityNodeInfo, out: MutableList<AccessibilityNodeInfo>) {
@@ -59,6 +62,9 @@ class HelperService : AccessibilityService() {
         private var number = ""
         private var name = ""
         internal var pressed = 0
+        /** What the helper last met, in general terms; never any text from the screen. */
+        internal var last = ""
+        private fun note(s: String) { last = s }
 
         private fun armed() = SystemClock.elapsedRealtime() < until
         fun running() = live != null

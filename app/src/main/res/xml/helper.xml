@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- packageNames keeps this to WhatsApp: Android sends it nothing from any other app. -->
+<!-- packageNames: Android wakes this only for WhatsApp. HelperService also ignores every other app's window. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
