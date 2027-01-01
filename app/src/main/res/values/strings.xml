@@ -1,1 +1,5 @@
-<resources><string name="app_name">WA Dialer</string></resources>
+<resources>
+    <string name="app_name">WA Dialer</string>
+    <string name="helper_name">WA Dialer call helper</string>
+    <string name="helper_about">When you start a WhatsApp call from WA Dialer, this presses \"Voice call\" on WhatsApp\'s \"Start voice call?\" question for you. It looks only at WhatsApp, only for a few seconds after you ask for a call, and it stores and sends nothing.</string>
+</resources>

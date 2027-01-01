@@ -43,6 +43,8 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     buildFeatures { compose = true; buildConfig = true }
+    // -Phelper builds the separate APK with the accessibility helper. Play Protect may block that one, so it is never the default.
+    if (hasProperty("helper")) sourceSets.getByName("release").manifest.srcFile("src/helper/AndroidManifest.xml")
     lint { abortOnError = false }
 }
 

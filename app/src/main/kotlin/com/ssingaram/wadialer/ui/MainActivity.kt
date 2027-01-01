@@ -415,6 +415,17 @@ private fun Setup(book: BookState, request: () -> Unit) {
             "Unplug and reconnect the phone to the car. WA Dialer sits with the music apps.",
         ).forEachIndexed { i, s -> Row { Text("${i + 1}", Modifier.width(24.dp), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary); Text(s) } }
         Text("WhatsApp calls start on the phone, so it must be unlocked. Extend Unlock with your car's Bluetooth keeps it unlocked while you drive.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (remember { HelperService.included(c) }) {
+            val on = remember(tick) { HelperService.enabled(c) }
+            var explain by remember { mutableStateOf(false) }
+            Check(on, "Answer \"Start voice call?\" for me", if (on) "On. WA Dialer presses Voice call in WhatsApp after you ask for a call." else
+                "WhatsApp asks before each call. This presses Voice call for you.", "Set up") { explain = true }
+            if (on) TextButton({ runCatching { c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }) { Text("Turn off in Accessibility") }
+            if (explain) AlertDialog({ explain = false }, title = { Text("Turn on the call helper?") },
+                text = { Text(c.getString(R.string.helper_about) + "\n\nIn Accessibility, find WA Dialer call helper under installed or downloaded apps and turn it on. Android will warn that it can read the screen and press buttons. If the switch is greyed out, open App info, tap ⋮, then Allow restricted settings.") },
+                confirmButton = { TextButton({ explain = false; runCatching { c.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }) { Text("Open Accessibility") } },
+                dismissButton = { TextButton({ explain = false }) { Text("Not now") } })
+        }
         val waVersion = remember(tick) { Messages.whatsAppApp(c)?.let { runCatching { c.packageManager.getPackageInfo(it, 0).versionName }.getOrNull() } }
         val lastTry = remember(tick) { WaLink.last(c) }
         if (waVersion != null || lastTry != null) Text(listOfNotNull(waVersion?.let { "WhatsApp $it" }, lastTry?.let { "Last WhatsApp call: $it" + if (WaLink.route > 0) " (route ${WaLink.route})" else "" }).joinToString("\n"),

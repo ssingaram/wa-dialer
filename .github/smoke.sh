@@ -6,6 +6,8 @@ AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
 "$AAPT" dump xmltree --file AndroidManifest.xml WADialer-*.apk > shots/manifest.txt
 grep -q 'android.media.browse.MediaBrowserService' shots/manifest.txt
 if grep -E 'READ_SMS|RECEIVE_SMS|NOTIFICATION_LISTENER|BIND_ACCESSIBILITY' shots/manifest.txt; then echo "::error::Play Protect would block this"; exit 1; fi
+"$AAPT" dump xmltree --file AndroidManifest.xml WADialer_helper-*.apk | grep -q BIND_ACCESSIBILITY_SERVICE
+"$AAPT" dump xmltree --file res/xml/helper.xml WADialer_helper-*.apk > shots/helper.txt || true
 adb install WADialer-*.apk
 adb shell pm grant com.ssingaram.wadialer android.permission.READ_CONTACTS
 adb logcat -c
@@ -48,3 +50,16 @@ adb exec-out screencap -p > shots/release.png
 adb logcat -d -v time > shots/release-logcat.txt
 adb shell pidof com.ssingaram.wadialer
 ! grep -A20 "FATAL EXCEPTION" shots/release-logcat.txt
+# The helper APK goes on top, its helper switches on, and nothing crashes.
+adb logcat -c
+adb install -r WADialer_helper-*.apk
+adb shell settings put secure enabled_accessibility_services com.ssingaram.wadialer/com.ssingaram.wadialer.HelperService
+adb shell settings put secure accessibility_enabled 1
+adb shell am start -W -n com.ssingaram.wadialer/.ui.MainActivity
+sleep 6
+adb shell dumpsys accessibility > shots/accessibility.txt
+grep -iE 'bound services|WA Dialer call helper' shots/accessibility.txt | head
+grep -q 'WA Dialer call helper' shots/accessibility.txt
+adb shell pidof com.ssingaram.wadialer
+adb logcat -d -v time > shots/helper-logcat.txt
+! grep -A20 "FATAL EXCEPTION" shots/helper-logcat.txt

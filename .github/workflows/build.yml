@@ -71,6 +71,8 @@ jobs:
           V="$(cat VERSION).$RELEASE_NUMBER"
           ./gradlew :app:assembleRelease
           mv app/build/outputs/apk/release/app-release.apk "WADialer-$V.apk"
+          ./gradlew :app:assembleRelease -Phelper
+          mv app/build/outputs/apk/release/app-release.apk "WADialer_helper-$V.apk"
           echo "V=$V" >> "$GITHUB_ENV"
       - name: Allow hardware acceleration
         run: |
@@ -90,4 +92,4 @@ jobs:
         with: { name: release-smoke, path: shots }
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "v$V" "WADialer-$V.apk" --title "WA Dialer $V" --notes "Turn on Unknown sources in Android Auto developer settings, then tick WA Dialer in Customise launcher."
+        run: gh release create "v$V" "WADialer-$V.apk" "WADialer_helper-$V.apk" --title "WA Dialer $V" --notes "Turn on Unknown sources in Android Auto developer settings, then tick WA Dialer in Customise launcher. The helper APK is the same app plus an optional accessibility helper that answers the WhatsApp start voice call question."

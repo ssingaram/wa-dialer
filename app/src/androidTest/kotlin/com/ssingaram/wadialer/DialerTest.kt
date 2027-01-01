@@ -41,7 +41,12 @@ import org.junit.runner.RunWith
 class DialerTest {
     private val ins = InstrumentationRegistry.getInstrumentation()
     private val app = ins.targetContext
-    private val ui = UiDevice.getInstance(ins)
+    // By default a test run switches every accessibility service off, including our helper.
+    private val auto get() = ins.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    private val ui = run {
+        androidx.test.uiautomator.Configurator.getInstance().setUiAutomationFlags(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        UiDevice.getInstance(ins)
+    }
 
     private fun add(name: String, star: Boolean, phones: List<String>, wa: List<Pair<String, String>>) {
         val ops = arrayListOf(ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
@@ -64,7 +69,7 @@ class DialerTest {
     }
 
     @Before fun contacts() {
-        listOf("READ_CONTACTS", "WRITE_CONTACTS", "CALL_PHONE", "READ_PHONE_STATE", "READ_CALL_LOG", "WRITE_CALL_LOG", "POST_NOTIFICATIONS").forEach { ins.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$it") }
+        listOf("READ_CONTACTS", "WRITE_CONTACTS", "CALL_PHONE", "READ_PHONE_STATE", "READ_CALL_LOG", "WRITE_CALL_LOG", "POST_NOTIFICATIONS").forEach { auto.grantRuntimePermission(app.packageName, "android.permission.$it") }
         ui.executeShellCommand("cmd role add-role-holder android.app.role.DIALER ${app.packageName}")
         app.contentResolver.delete(RawContacts.CONTENT_URI.buildUpon().appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true").build(), null, null)
         // Wait for the previous test's contacts to go, or their old entries could be read again.
@@ -147,6 +152,60 @@ class DialerTest {
         Calls.whatsApp(app, "Test Aisha", line, true)
         ends(WaLink.Step.CHAT)
         await { FakeChat.phone == "6591234567" }
+        ui.pressHome()
+    }
+
+    @Test fun helperPicksOnlyTheVoiceQuestion() {
+        fun box(title: String, text: String, yes: String, ids: Boolean = true) = listOf(HelperService.Seen("", ""), HelperService.Seen(title, ""), HelperService.Seen(text, ""),
+            HelperService.Seen("Cancel", if (ids) "android:id/button2" else ""), HelperService.Seen(yes, if (ids) "android:id/button1" else ""))
+        val n = "014-321 1519"
+        assertEquals(4, HelperService.pick(box("Call +60 14-321 1519?", "Start voice call?", "Voice call"), n, "Mom"))
+        assertEquals(4, HelperService.pick(box("Call +60 14-321 1519?", "Start voice call?", "Voice call", false), n, "Mom"))
+        assertEquals(4, HelperService.pick(box("Call Mom?", "Sprachanruf starten?", "Anrufen"), n, "Mom"))
+        assertNull(HelperService.pick(box("Call +60 14-321 1519?", "Start video call?", "Video call"), n, "Mom"))
+        assertNull(HelperService.pick(box("Delete chat?", "Messages will be removed", "Delete"), n, "Mom"))
+        assertNull(HelperService.pick(listOf(HelperService.Seen("Mom", ""), HelperService.Seen("Voice call", "")), n, "Mom"))
+    }
+
+    @Test fun helperAnswersWhatsApp() {
+        val me = "${app.packageName}/${HelperService::class.java.name}"
+        ui.executeShellCommand("settings put secure enabled_accessibility_services $me")
+        ui.executeShellCommand("settings put secure accessibility_enabled 1")
+        try {
+            await { HelperService.running() && HelperService.enabled(app) }
+            ui.executeShellCommand("appops set ${app.packageName} SYSTEM_ALERT_WINDOW allow")
+            val real = Book.find("91234567")!!.second
+            val line = real.copy(number = "+6591234567", wa = real.wa!!.copy(app = app.packageName))
+            FakeCall.ask = "voice"
+            for (car in listOf(false, true)) {
+                if (car) ui.pressHome() else app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                Thread.sleep(1500)
+                FakeCall.confirmed = 0; WaLink.set(app, WaLink.Step.NONE)
+                Calls.whatsApp(app, "Test Aisha", line, car)
+                await { WaLink.step.value == WaLink.Step.CALLING }
+                Thread.sleep(1000)
+                assertEquals("pressed once", 1, FakeCall.confirmed)
+                ui.pressBack(); ui.pressHome(); Thread.sleep(1000)
+            }
+            // A video question is never answered, nor one that WA Dialer didn't ask for.
+            fun untouched(kind: String, asked: Boolean) {
+                FakeCall.ask = kind; FakeCall.confirmed = 0
+                if (asked) Calls.whatsApp(app, "Test Aisha", line, true)
+                else app.startActivity(Calls.whatsAppIntent(line.wa!!).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val b = ui.wait(Until.findObject(By.text(java.util.regex.Pattern.compile("$kind call", java.util.regex.Pattern.CASE_INSENSITIVE))), 8000)
+                assertNotNull(b); Thread.sleep(3000)
+                assertEquals("$kind asked=$asked", 0, FakeCall.confirmed)
+                ui.findObject(By.text(java.util.regex.Pattern.compile("cancel", java.util.regex.Pattern.CASE_INSENSITIVE))).click(); Thread.sleep(1000)
+            }
+            Thread.sleep(8000)
+            untouched("voice", false)
+            untouched("video", true)
+        } finally {
+            FakeCall.ask = null
+            ui.executeShellCommand("settings delete secure enabled_accessibility_services")
+            ui.executeShellCommand("settings put secure accessibility_enabled 0")
+        }
+        app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         ui.pressHome()
     }
 

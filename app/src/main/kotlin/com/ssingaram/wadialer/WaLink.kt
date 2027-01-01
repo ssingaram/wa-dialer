@@ -22,7 +22,7 @@ object WaLink {
         NONE(""),
         ASKED("Asked the phone to open WhatsApp"),
         BLOCKED("The phone stopped WA Dialer from opening WhatsApp in the background"),
-        OPENED("WhatsApp opened, but no call was detected"),
+        OPENED("WhatsApp opened and may be waiting for you to confirm the call"),
         CALLING("WhatsApp started the call"),
         CHAT("WhatsApp closed the call request, so its chat was opened"),
         REFUSED("Android refused to open the WhatsApp call"),
@@ -88,6 +88,7 @@ class WaCallActivity : Activity() {
 
     private fun go() {
         val e = WaEntry(intent.getLongExtra("id", -1), intent.getStringExtra("mime").orEmpty(), intent.getStringExtra("app").orEmpty())
+        HelperService.expect(intent.getStringExtra("name").orEmpty(), intent.getStringExtra("number").orEmpty())
         val sent = runCatching { startActivity(Calls.whatsAppIntent(e)) }
         if (sent.isFailure) return chat(WaLink.Step.REFUSED, sent.exceptionOrNull()?.let { "${it.javaClass.simpleName} ${it.message.orEmpty().take(120)}" }.orEmpty())
         sentAt = SystemClock.elapsedRealtime()
@@ -99,7 +100,8 @@ class WaCallActivity : Activity() {
         val waited = SystemClock.elapsedRealtime() - sentAt
         when {
             getSystemService(AudioManager::class.java).mode == AudioManager.MODE_IN_COMMUNICATION -> { WaLink.set(this, WaLink.Step.CALLING); finish() }
-            waited < 4000 -> ui.postDelayed(::watch, 150)
+            waited > 4000 && front -> chat(WaLink.Step.CHAT, "")
+            waited < (if (HelperService.running()) 8000 else 4000) -> ui.postDelayed(::watch, 150)
             // Back in front means WhatsApp closed the request. Otherwise WhatsApp is showing something: leave it alone.
             front -> chat(WaLink.Step.CHAT, "")
             else -> { WaLink.set(this, WaLink.Step.OPENED); finish() }

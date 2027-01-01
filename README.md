@@ -7,6 +7,7 @@ An Android dialer that shows which contacts are on WhatsApp and starts WhatsApp 
 - **WhatsApp calls from the car** open WhatsApp on the phone. That needs *Appear on top* and an unlocked phone.
 - **Phone app:** can be set as the default phone app. It then rings, answers, mutes, holds, switches audio, handles call waiting and keeps the call history. WhatsApp still shows its own incoming calls.
 - **Messages:** the message button opens WhatsApp or the SMS app with the text filled in; Send is tapped there. For unsaved numbers the green keypad button opens the WhatsApp chat.
+- **Call helper (separate APK):** an optional accessibility service, limited to WhatsApp, that presses *Voice call* on WhatsApp's "Start voice call?" question for a few seconds after a call is asked for in WA Dialer.
 - **Privacy:** no internet permission; contacts stay on the phone.
 
 Every push to `main` is tested on an emulator and published under Releases.
